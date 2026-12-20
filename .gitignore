@@ -1,0 +1,55 @@
+# Secrets and environment-specific configuration
+.env
+.env.*
+!.env.example
+!.env.local.example
+.secrets/
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Dependencies, caches and generated output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+.cursor/
+
+# Local user data, indexes and runtime state (never publish these)
+/data/
+/converted_markdown/
+/demo-rag-chroma/
+/scratch/
+/tmp/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+/admin_console_data.json
+/billing_state.json
+/document_owners.json
+/lookup_search_history.json
+/lookup_vector_sync_state.json
+
+# Bundled third-party repositories, local documents and device builds.
+# Publish separately only after reviewing their contents and licenses.
+/freellmapi/
+/xiaozhi-local-chat/
+/xiaozhi-esp32-main/
+/tools/*.exe
+/xiaozhi-nextjs/android/.gradle/
+/xiaozhi-nextjs/android/local.properties
+/xiaozhi-nextjs/android/**/build/
+/xiaozhi-nextjs/android/**/capacitor-cordova-android-plugins/
