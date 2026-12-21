@@ -1,0 +1,21 @@
+# Lightweight backend dependencies for Termux / low-memory devices.
+# RAG is 100% online: FreeLLMAPI provides embeddings (/v1/embeddings) and the
+# RAG LLM, while vectors are stored in SQLite. No torch/chromadb/numpy needed.
+Flask==3.0.0
+flask-cors==4.0.0
+PyJWT==2.8.0
+python-dotenv==1.0.0
+requests
+PyYAML
+networkx
+pypdf
+
+# Optional extras:
+# pyvi                 # only for legacy local sentence-transformers embeddings
+# numpy                # only for the legacy local ChromaDB/sentence-transformers stack
+# google-generativeai  # not required: FreeLLMAPI is called via REST using requests
+# chromadb
+# langchain-community
+# langchain-core
+# langchain-text-splitters
+# sentence-transformers
