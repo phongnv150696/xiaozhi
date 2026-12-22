@@ -1121,18 +1121,30 @@ function ChatContent() {
                 </div>
               )}
 
-              {!ragMode && (
-                <div className="inline-flex items-center gap-1.5 bg-surface-container-low text-on-surface-variant text-[9px] font-black uppercase px-2.5 py-1 rounded-full border border-outline-variant shadow-sm w-fit ml-2">
-                  <Sparkles className="w-2.5 h-2.5 text-yellow-500 animate-pulse" />
-                  <span>Hỏi trực tiếp Model GPT (Không dùng tài liệu)</span>
-                </div>
-              )}
+              {(!ragMode || (usageLimits && !usageLimits.is_unlimited && !usageLimits.is_limit_reached)) && (
+                <div className="flex items-center gap-1.5 ml-2">
+                  {!ragMode && (
+                    <span
+                      role="img"
+                      title="Hỏi trực tiếp Model GPT (Không dùng tài liệu)"
+                      aria-label="Hỏi trực tiếp Model GPT (Không dùng tài liệu)"
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-container-low text-yellow-500 border border-outline-variant shadow-sm"
+                    >
+                      <Sparkles className="w-3 h-3 animate-pulse" />
+                    </span>
+                  )}
 
-              {/* Daily quota status for normal accounts */}
-              {usageLimits && !usageLimits.is_unlimited && !usageLimits.is_limit_reached && (
-                <div className="inline-flex items-center gap-1.5 bg-surface-container-low text-zinc-400 text-[9px] font-bold px-2.5 py-1 rounded-full border border-outline-variant shadow-sm w-fit ml-2">
-                  <Clock className="w-2.5 h-2.5 text-zinc-400" />
-                  <span>Lượt chat hôm nay: {usageLimits.daily_used}/{usageLimits.daily_limit} (còn {usageLimits.daily_remaining} lượt)</span>
+                  {/* Daily quota status for normal accounts */}
+                  {usageLimits && !usageLimits.is_unlimited && !usageLimits.is_limit_reached && (
+                    <span
+                      role="img"
+                      title={`Lượt chat hôm nay: ${usageLimits.daily_used}/${usageLimits.daily_limit} (còn ${usageLimits.daily_remaining} lượt)`}
+                      aria-label={`Lượt chat hôm nay: ${usageLimits.daily_used}/${usageLimits.daily_limit} (còn ${usageLimits.daily_remaining} lượt)`}
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-container-low text-zinc-400 border border-outline-variant shadow-sm"
+                    >
+                      <Clock className="w-3 h-3" />
+                    </span>
+                  )}
                 </div>
               )}
 
