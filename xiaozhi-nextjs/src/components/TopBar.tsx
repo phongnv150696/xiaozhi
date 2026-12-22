@@ -15,6 +15,7 @@ import {
   LogOut,
   LayoutDashboard,
   ChevronRight,
+  Menu,
 } from "lucide-react";
 
 const PAGE_TITLES: Record<string, { label: string; parent?: string }> = {
@@ -30,9 +31,10 @@ const PAGE_TITLES: Record<string, { label: string; parent?: string }> = {
 
 interface TopBarProps {
   showSearch?: boolean;
+  onOpenSidebar?: () => void;
 }
 
-export default function TopBar({ showSearch = false }: TopBarProps) {
+export default function TopBar({ showSearch = false, onOpenSidebar }: TopBarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, logout: logoutStore } = useAuthStore();
@@ -44,17 +46,27 @@ export default function TopBar({ showSearch = false }: TopBarProps) {
 
   return (
     <header
-      className="fixed left-0 right-0 top-0 z-40 flex h-14 items-center justify-between border-b border-outline-variant/60 bg-background/95 px-6 backdrop-blur-sm md:left-[260px]"
+      className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-outline-variant/60 bg-background/95 px-4 backdrop-blur-sm sm:px-6 lg:left-[260px]"
     >
-      {/* Left: Page breadcrumb */}
-      <div className="flex items-center gap-2 min-w-0 text-on-surface">
+      {/* Left: mobile menu + page breadcrumb */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-on-surface">
+        {onOpenSidebar && (
+          <button
+            type="button"
+            onClick={onOpenSidebar}
+            aria-label="Mở thanh bên"
+            className="-ml-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-high/60 hover:text-on-surface lg:hidden"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        )}
         {pageInfo.parent && (
           <>
             <span className="hidden text-xs font-medium text-on-surface-variant sm:block">{pageInfo.parent}</span>
             <ChevronRight className="hidden h-3 w-3 flex-shrink-0 text-on-surface-variant/40 sm:block" />
           </>
         )}
-        <h2 className="truncate text-sm font-semibold text-on-surface">{pageInfo.label}</h2>
+        <h2 className="min-w-0 truncate text-sm font-semibold text-on-surface">{pageInfo.label}</h2>
       </div>
 
       {/* Right: Actions Removed (Moved to Sidebar bottom-left) */}

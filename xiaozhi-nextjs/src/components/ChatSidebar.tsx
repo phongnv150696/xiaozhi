@@ -39,6 +39,7 @@ type ChatSidebarProps = {
   onToggle?: () => void;
   user?: any;
   onNewConversation?: () => void;
+  onNavigate?: () => void;
   ragMode?: boolean;
   onRagModeChange?: (enabled: boolean) => void;
   selectedDataset?: string;
@@ -73,6 +74,7 @@ export default function ChatSidebar({
   onToggle,
   user,
   onNewConversation,
+  onNavigate,
   ragMode = true,
   onRagModeChange,
   selectedDataset = "",
@@ -125,6 +127,7 @@ export default function ChatSidebar({
     } ${active ? "bg-surface-container-highest text-on-surface" : "text-on-surface-variant hover:bg-surface-container-high/40 hover:text-on-surface"}`;
 
   const handleNewConversation = () => {
+    onNavigate?.();
     if (onNewConversation) {
       onNewConversation();
       return;
@@ -222,11 +225,11 @@ export default function ChatSidebar({
             <Search className="h-4 w-4 text-zinc-500" />
             {!compact && <span>Tìm kiếm đoạn chat</span>}
           </button>
-          <Link href="/documents" className={navItemClass(pathname === "/documents")} title="Thư viện">
+          <Link href="/documents" onClick={onNavigate} className={navItemClass(pathname === "/documents")} title="Thư viện">
             <Library className={`h-4 w-4 ${pathname === "/documents" ? "text-white" : "text-zinc-500"}`} />
             {!compact && <span>Thư viện</span>}
           </Link>
-          <Link href="/hardware" className={navItemClass(pathname === "/hardware")} title="Quản lý thiết bị">
+          <Link href="/hardware" onClick={onNavigate} className={navItemClass(pathname === "/hardware")} title="Quản lý thiết bị">
             <Cpu className={`h-4 w-4 ${pathname === "/hardware" ? "text-white" : "text-zinc-500"}`} />
             {!compact && <span>Quản lý thiết bị</span>}
           </Link>
@@ -322,6 +325,7 @@ export default function ChatSidebar({
                         router.push(`/chat?id=${conv.id}`);
                         setSearchOpen(false);
                         setSearchQuery("");
+                        onNavigate?.();
                       }}
                       className={`group relative flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold ${isActive ? "bg-surface-container text-on-surface" : "text-on-surface-variant hover:bg-surface-container/55 hover:text-on-surface"
                         }`}

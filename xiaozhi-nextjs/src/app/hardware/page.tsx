@@ -15,6 +15,7 @@ import {
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/store";
 import { loadUserHistory } from "@/lib/userHistory";
+import { MobileSidebarButton } from "@/components/MobileSidebar";
 
 type Conversation = {
   id: string;
@@ -205,14 +206,15 @@ function HardwareContent() {
   return (
     <div className="flex h-screen overflow-hidden bg-background-light text-on-surface">
       <main className="flex min-w-0 flex-1 flex-col bg-background">
-        <header className="flex h-14 items-center justify-between border-b border-outline-variant/60 px-4">
-          <div className="flex items-center gap-3">
-            <div>
-              <h1 className="text-base font-bold text-on-surface">Cấu hình thiết bị</h1>
-              <p className="text-[11px] text-on-surface-variant">Persona và giọng đọc được lưu riêng cho từng ESP32.</p>
+        <header className="flex h-14 items-center justify-between gap-2 border-b border-outline-variant/60 px-3 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <MobileSidebarButton />
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold text-on-surface">Cấu hình thiết bị</h1>
+              <p className="hidden truncate text-[11px] text-on-surface-variant sm:block">Persona và giọng đọc được lưu riêng cho từng ESP32.</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden items-end gap-2 sm:flex">
               <span className="text-[11px] font-bold text-on-surface-variant">Server</span>
               <span
@@ -235,8 +237,8 @@ function HardwareContent() {
             </button>
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          <div className="mx-auto max-w-5xl space-y-3">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="mx-auto max-w-5xl min-w-0 space-y-3">
             {error && (
               <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-650">
                 <div className="flex items-center gap-2 font-bold">

@@ -9,6 +9,7 @@ import { useAuthStore, useUiStore } from "@/lib/store";
 import { loadUserHistory, saveUserHistory } from "@/lib/userHistory";
 import { useDialog } from "@/lib/dialog";
 import { useClickOutside } from "@/lib/useClickOutside";
+import { MobileSidebarButton } from "@/components/MobileSidebar";
 import {
   Bot,
   ChevronDown,
@@ -434,11 +435,12 @@ function DocumentsContent() {
   return (
     <div className="flex h-screen overflow-hidden bg-background-light text-on-surface font-sans relative">
       {/* 2. Main Workspace */}
-      <div className="flex-1 flex flex-col relative h-full bg-background overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col relative h-full bg-background overflow-hidden">
         
         {/* Top Header navbar */}
-        <header className="h-14 flex items-center justify-between px-4 border-b border-outline-variant/60 bg-background z-30">
-          <div className="flex items-center gap-2">
+        <header className="h-14 flex items-center justify-between gap-2 px-3 sm:px-4 border-b border-outline-variant/60 bg-background z-30">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            <MobileSidebarButton />
             <Link
               href="/chat"
               className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/80 transition-colors mr-2 flex items-center justify-center"
@@ -488,7 +490,7 @@ function DocumentsContent() {
         </header>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-6 bg-background">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-background">
           <div className="max-w-5xl mx-auto space-y-6">
 
             <AnimatePresence mode="wait">

@@ -9,6 +9,7 @@ import { useAuthStore, useUiStore, UsageLimits } from "@/lib/store";
 import { loadUserHistory, saveUserHistory } from "@/lib/userHistory";
 import { useDialog } from "@/lib/dialog";
 import { useClickOutside } from "@/lib/useClickOutside";
+import { MobileSidebarButton } from "@/components/MobileSidebar";
 import {
   Bot,
   ChevronDown,
@@ -748,11 +749,12 @@ function ChatContent() {
   return (
     <div className="flex h-screen overflow-hidden bg-background-light text-on-surface font-sans relative">
       {/* 2. Main Chat Workspace */}
-      <div className="flex-1 flex flex-col relative h-full bg-background overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col relative h-full bg-background overflow-hidden">
         
         {/* Top Header navbar */}
-        <header className="h-14 flex items-center justify-between px-4 border-b border-outline-variant/60 bg-background z-30">
-          <div className="flex items-center gap-2">
+        <header className="h-14 flex items-center justify-between gap-2 px-3 sm:px-4 border-b border-outline-variant/60 bg-background z-30">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            <MobileSidebarButton />
             {/* Model Selector Dropdown - ChatGPT style */}
             <div ref={modelMenuRef} className="relative">
               <button
@@ -862,7 +864,7 @@ function ChatContent() {
               </button>
 
               {showVoiceMenu && (
-                <div className="absolute right-0 top-full mt-1.5 z-50 w-[360px] rounded-2xl border border-outline-variant bg-surface-container-low p-3 shadow-2xl">
+                <div className="absolute right-0 top-full mt-1.5 z-50 w-[min(360px,calc(100vw-1.5rem))] rounded-2xl border border-outline-variant bg-surface-container-low p-3 shadow-2xl">
                   <div className="border-b border-outline-variant pb-3">
                     <p className="text-[9px] font-black uppercase tracking-wider text-on-surface-variant">Giọng phản hồi ESP</p>
                     <p className="mt-1 text-[10px] text-on-surface-variant/70">Chọn nhà cung cấp trước, sau đó chọn giọng theo miền.</p>

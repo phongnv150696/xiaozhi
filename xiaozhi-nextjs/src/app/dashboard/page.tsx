@@ -153,7 +153,7 @@ export default function DashboardPage() {
   const rightPanel = (
     <div className="space-y-6">
       <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Hoạt động</h2>
+        <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Hoạt động</h2>
         <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
       </div>
       <div className="space-y-3">
@@ -180,22 +180,22 @@ export default function DashboardPage() {
 
   return (
     <AppShell rightPanel={rightPanel}>
-      <div className="mx-auto space-y-8">
+      <div className="mx-auto min-w-0 space-y-6 sm:space-y-8">
           {/* Minimalist Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-slate-100">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-slate-400 font-medium mb-1">
+          <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between sm:pb-6">
+            <div className="min-w-0">
+              <div className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-400">
                 <span>xiaozhi-core</span>
                 <span>/</span>
                 <span className="text-slate-600">Bảng điều khiển</span>
               </div>
-              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">nexu-io/xiaozhi-core</h1>
-              <p className="text-xs text-slate-500 mt-1">
+              <h1 className="break-words text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">nexu-io/xiaozhi-core</h1>
+              <p className="mt-1 text-xs text-slate-500">
                 {isLoading ? "Đang đồng bộ dữ liệu..." : "Hệ thống tìm kiếm tài liệu cục bộ tích hợp AI."}
               </p>
             </div>
             
-            <div className="flex items-center gap-2 self-start sm:self-auto">
+            <div className="flex w-full flex-wrap items-center gap-2 self-start sm:w-auto sm:self-auto">
               <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
                 {new Date().toLocaleDateString('vi-VN', { month: 'short', day: 'numeric', year: 'numeric' })}
               </span>
@@ -220,8 +220,8 @@ export default function DashboardPage() {
           </div>
 
           {/* Minimalist KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-5">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 tracking-wider uppercase">Tài liệu</span>
                 <div className="rounded-lg bg-emerald-50 p-2 text-emerald-800">
@@ -236,7 +236,7 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-5">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 tracking-wider uppercase">Tổng truy vấn</span>
                 <div className="rounded-lg bg-slate-100 p-2 text-slate-800">
@@ -251,7 +251,7 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-5">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 tracking-wider uppercase">Người dùng</span>
                 <div className="rounded-lg bg-emerald-50 p-2 text-emerald-600">
@@ -266,7 +266,7 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-5">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 tracking-wider uppercase">Độ trễ TB</span>
                 <div className="rounded-lg bg-amber-50 p-2 text-amber-600">
@@ -283,13 +283,13 @@ export default function DashboardPage() {
           </div>
 
           {/* Minimalist Charts Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-              <div className="flex items-center gap-2.5 mb-6">
-                <div className="rounded-lg bg-slate-50 p-2 text-slate-700">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-6">
+              <div className="flex items-center gap-2.5 mb-4 sm:mb-6">
+                <div className="flex-shrink-0 rounded-lg bg-slate-50 p-2 text-slate-700">
                   <LineChart className="h-4 w-4 stroke-[2px]" />
                 </div>
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Xu hướng truy vấn (24h)</h2>
+                <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Xu hướng truy vấn (24h)</h2>
               </div>
               <ResponsiveContainer width="100%" height={260}>
                 <AreaChart data={stats.charts.queryTrend} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
@@ -316,12 +316,12 @@ export default function DashboardPage() {
               </ResponsiveContainer>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-              <div className="flex items-center gap-2.5 mb-6">
-                <div className="rounded-lg bg-slate-50 p-2 text-slate-700">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-6">
+              <div className="flex items-center gap-2.5 mb-4 sm:mb-6">
+                <div className="flex-shrink-0 rounded-lg bg-slate-50 p-2 text-slate-700">
                   <PieChartIcon className="h-4 w-4 stroke-[2px]" />
                 </div>
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Phân bố ý định truy vấn</h2>
+                <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Phân bố ý định truy vấn</h2>
               </div>
               <ResponsiveContainer width="100%" height={260}>
                 <PieChart>
@@ -347,12 +347,12 @@ export default function DashboardPage() {
               </ResponsiveContainer>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-              <div className="flex items-center gap-2.5 mb-6">
-                <div className="rounded-lg bg-slate-50 p-2 text-slate-700">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-6">
+              <div className="flex items-center gap-2.5 mb-4 sm:mb-6">
+                <div className="flex-shrink-0 rounded-lg bg-slate-50 p-2 text-slate-700">
                   <BarChart3 className="h-4 w-4 stroke-[2px]" />
                 </div>
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Thời gian phản hồi (ms)</h2>
+                <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Thời gian phản hồi (ms)</h2>
               </div>
               <ResponsiveContainer width="100%" height={260}>
                 <BarChart data={stats.charts.responseTime} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
@@ -368,12 +368,12 @@ export default function DashboardPage() {
               </ResponsiveContainer>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-              <div className="flex items-center gap-2.5 mb-6">
-                <div className="rounded-lg bg-slate-50 p-2 text-slate-700">
+            <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-6">
+              <div className="flex items-center gap-2.5 mb-4 sm:mb-6">
+                <div className="flex-shrink-0 rounded-lg bg-slate-50 p-2 text-slate-700">
                   <BookOpen className="h-4 w-4 stroke-[2px]" />
                 </div>
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Phân loại tài liệu</h2>
+                <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Phân loại tài liệu</h2>
               </div>
               <ResponsiveContainer width="100%" height={260}>
                 <BarChart data={stats.charts.documentCategory} layout="vertical" margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
@@ -391,20 +391,20 @@ export default function DashboardPage() {
           </div>
 
           {/* System status & Quick actions */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
-              <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-                <div className="flex items-center gap-2.5 mb-6">
-                  <div className="rounded-lg bg-slate-50 p-2 text-slate-700">
+              <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] sm:p-6">
+                <div className="flex items-center gap-2.5 mb-4 sm:mb-6">
+                  <div className="flex-shrink-0 rounded-lg bg-slate-50 p-2 text-slate-700">
                     <BarChart3 className="h-4 w-4 stroke-[2px]" />
                   </div>
-                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Trạng thái hệ thống</h2>
+                  <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Trạng thái hệ thống</h2>
                 </div>
                 <div className="space-y-5">
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm text-slate-600 font-medium">Vector Database</span>
-                      <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-xs font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span className="min-w-0 break-words text-sm font-medium text-slate-600">Vector Database</span>
+                      <span className="flex-shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                         Hoạt động tốt
                       </span>
                     </div>
@@ -414,9 +414,9 @@ export default function DashboardPage() {
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm text-slate-600 font-medium">API Server (Flask)</span>
-                      <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-xs font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span className="min-w-0 break-words text-sm font-medium text-slate-600">API Server (Flask)</span>
+                      <span className="flex-shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                         Hoạt động tốt
                       </span>
                     </div>
@@ -426,9 +426,9 @@ export default function DashboardPage() {
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm text-slate-600 font-medium">Embedding Model (Vietnamese)</span>
-                      <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-xs font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span className="min-w-0 break-words text-sm font-medium text-slate-600">Embedding Model (Vietnamese)</span>
+                      <span className="flex-shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                         Sẵn sàng
                       </span>
                     </div>
@@ -441,12 +441,12 @@ export default function DashboardPage() {
             </div>
 
             <div>
-              <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] h-full">
-                <div className="flex items-center gap-2.5 mb-6">
-                  <div className="rounded-lg bg-slate-50 p-2 text-slate-700">
+              <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)] h-full sm:p-6">
+                <div className="flex items-center gap-2.5 mb-4 sm:mb-6">
+                  <div className="flex-shrink-0 rounded-lg bg-slate-50 p-2 text-slate-700">
                     <MessageSquare className="h-4 w-4 stroke-[2px]" />
                   </div>
-                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Hành động nhanh</h2>
+                  <h2 className="min-w-0 text-xs font-bold uppercase leading-snug tracking-wider text-slate-900 sm:text-sm">Hành động nhanh</h2>
                 </div>
                 <div className="space-y-3">
                   <button 
