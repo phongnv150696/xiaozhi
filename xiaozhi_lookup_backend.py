@@ -1260,6 +1260,16 @@ def search_datahoc(
     dataset: Optional[str] = None,
     allowed_sources: Optional[List[str]] = None,
 ) -> List[dict]:
+    # None is reserved for unrestricted internal callers. An explicit empty
+    # allowlist (for example, after deleting every owned document) grants no
+    # access. Authorization uses exact stored filenames, not search-normalized
+    # names or stems, which can collide across different documents.
+    allowed_source_set = None if allowed_sources is None else {
+        str(source) for source in allowed_sources if str(source or "").strip()
+    }
+    if allowed_source_set is not None and not allowed_source_set:
+        return []
+
     normalized_analysis = normalize_lookup_analysis_data(analysis)
     datahoc_index = get_datahoc_index()
     indexed_sections = datahoc_index.get("sections", [])
@@ -1268,17 +1278,10 @@ def search_datahoc(
 
     search_context = build_lookup_search_context(query, normalized_analysis)
     
-    allowed_source_set = {
-        normalize_search_text(source)
-        for source in (allowed_sources or [])
-        if str(source or "").strip()
-    }
-
-    if allowed_source_set:
+    if allowed_source_set is not None:
         indexed_sections = [
             sec for sec in indexed_sections
-            if normalize_search_text(sec.get("source", "")) in allowed_source_set
-            or normalize_search_text(sec.get("file_stem", "")) in allowed_source_set
+            if sec.get("source", "") in allowed_source_set
         ]
 
     def matches_dataset(source):
@@ -1339,8 +1342,8 @@ def search_datahoc(
                     continue
                     
                 # If source/user filter is active, only include matching child chunks
-                if allowed_source_set:
-                    source_name = normalize_search_text(meta.get("source", ""))
+                if allowed_source_set is not None:
+                    source_name = meta.get("source", "")
                     if source_name not in allowed_source_set:
                         continue
 
