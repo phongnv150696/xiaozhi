@@ -63,6 +63,8 @@ class ApiClient {
   constructor() {
     this.client = axios.create({
       baseURL: resolveApiBaseUrl(),
+      // Send the API domain's Cloudflare Access session cookie on CORS requests.
+      withCredentials: true,
       headers: {
         'Content-Type': 'application/json',
         'ngrok-skip-browser-warning': 'true',
