@@ -89,7 +89,6 @@ class SecurityConfigTests(unittest.TestCase):
             "CORS_ALLOWED_ORIGINS": ("*", "CORS"),
             "ADMIN_INITIAL_PASSWORD": ("admin123", "ADMIN_INITIAL_PASSWORD"),
             "ENABLE_DEMO_BILLING": ("true", "ENABLE_DEMO_BILLING"),
-            "PUBLIC_REGISTRATION_ENABLED": ("true", "PUBLIC_REGISTRATION"),
             "API_HOST": ("0.0.0.0", "API_HOST"),
             "PUBLIC_API_BASE_URL": ("http://insecure.example.com", "PUBLIC_API_BASE_URL"),
         }
@@ -113,10 +112,15 @@ class SecurityConfigTests(unittest.TestCase):
             env = dict(GOOD_PRODUCTION_ENV, ADMIN_INITIAL_PASSWORD=password)
             self.assertTrue(sc.production_problems(env), password)
         self.assertEqual(sc.production_problems(dict(GOOD_PRODUCTION_ENV, PUBLIC_API_BASE_URL="")), [])
-        # Missing PUBLIC_REGISTRATION_ENABLED defaults to closed.
+        # Missing PUBLIC_REGISTRATION_ENABLED defaults to closed; explicit opt-in
+        # is allowed because new accounts still require admin approval.
         env = dict(GOOD_PRODUCTION_ENV)
         env.pop("PUBLIC_REGISTRATION_ENABLED")
         self.assertEqual(sc.production_problems(env), [])
+        self.assertEqual(
+            sc.production_problems(dict(GOOD_PRODUCTION_ENV, PUBLIC_REGISTRATION_ENABLED="true")),
+            [],
+        )
 
     def test_password_and_jwt_helpers(self):
         self.assertTrue(sc.is_acceptable_jwt_secret("Zx9mQ2vR7kL4pN8sT1wY6bC3dF0gH5jK"))

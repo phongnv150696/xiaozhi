@@ -363,8 +363,9 @@ LOGIN_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv('LOGIN_RATE_LIMIT_WINDOW_SECONDS
 LOGIN_RATE_LIMIT_MAX_ATTEMPTS = int(os.getenv('LOGIN_RATE_LIMIT_MAX_ATTEMPTS', '5'))
 REGISTER_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv('REGISTER_RATE_LIMIT_WINDOW_SECONDS', '3600'))
 REGISTER_RATE_LIMIT_MAX_ATTEMPTS = int(os.getenv('REGISTER_RATE_LIMIT_MAX_ATTEMPTS', '10'))
-# In production public registration is closed by default; an explicit
-# PUBLIC_REGISTRATION_ENABLED=true is rejected by production_problems().
+# In production public registration is closed by default. An explicit
+# PUBLIC_REGISTRATION_ENABLED=true creates new accounts as pending until an
+# admin approves them from the user-management screen.
 PUBLIC_REGISTRATION_ENABLED = parse_bool(os.getenv('PUBLIC_REGISTRATION_ENABLED'), not IS_PRODUCTION)
 LOGIN_ATTEMPTS = {}  # key -> list of timestamps, also used for registration rate limiting
 _LAST_RATE_LIMIT_PRUNE = 0.0

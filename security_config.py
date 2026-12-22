@@ -107,11 +107,8 @@ def production_problems(env: Optional[Mapping[str, str]] = None) -> list[str]:
     if parse_bool(env.get("ENABLE_DEMO_BILLING"), False):
         problems.append("ENABLE_DEMO_BILLING phải là false trong production; các endpoint nạp tiền giả mô phỏng bị khóa.")
 
-    if parse_bool(env.get("PUBLIC_REGISTRATION_ENABLED"), False):
-        problems.append(
-            "PUBLIC_REGISTRATION_ENABLED phải là false trong production (mặc định đã tắt); "
-            "quản trị viên tạo tài khoản nội bộ thay vì mở đăng ký công khai."
-        )
+    # PUBLIC_REGISTRATION_ENABLED is an explicit opt-in: newly registered
+    # accounts are still created as `pending` and require admin approval.
 
     api_host = str(env.get("API_HOST", "127.0.0.1")).strip() or "127.0.0.1"
     if api_host not in {"127.0.0.1", "localhost", "::1"}:

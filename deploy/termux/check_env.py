@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from security_config import production_problems  # noqa: E402
+from security_config import parse_bool, production_problems  # noqa: E402
 
 PLACEHOLDER_PREFIXES = ("replace_with", "your_", "thay_bang", "changeme")
 
@@ -75,6 +75,11 @@ def check(env_path: Path) -> tuple[list[str], list[str]]:
     origins = [o.strip() for o in str(values.get("CORS_ALLOWED_ORIGINS", "")).split(",") if o.strip()]
     if app_env == "production" and any(o.startswith("http://localhost") or o.startswith("http://127.0.0.1") for o in origins):
         warnings.append("CORS_ALLOWED_ORIGINS còn origin localhost; frontend Vercel/domain riêng cần origin HTTPS cụ thể.")
+
+    if parse_bool(values.get("PUBLIC_REGISTRATION_ENABLED"), False):
+        warnings.append(
+            "Đăng ký công khai đang bật; tài khoản mới vẫn ở trạng thái chờ Quản trị viên phê duyệt mới đăng nhập được."
+        )
 
     return problems, warnings
 
