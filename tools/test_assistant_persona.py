@@ -1,8 +1,13 @@
 """Prompt persona regressions without importing backend runtime services."""
 import ast
+import importlib.util
+import json
+import logging
+import os
 from pathlib import Path
 from typing import Dict, List, Optional
 import unittest
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,11 +21,17 @@ PERSONA = (
 def load_prompt_functions():
     tree = ast.parse((ROOT / "xiaozhi_lookup_backend.py").read_text(encoding="utf-8-sig"))
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                 and node.name in {"format_conversation_history", "get_optimized_prompt"}]
+                 and node.name in {
+                     "format_conversation_history", "get_optimized_prompt",
+                     "get_assistant_system_instruction", "call_freellmapi_llm",
+                 }]
     namespace = {
         "List": List, "Dict": Dict, "Optional": Optional,
         "normalize_search_text": str.lower,
         "COUNT_QUERY_KEYWORDS": ("bao nhiêu", "có mấy"),
+        "os": os,
+        "logger": logging.getLogger(__name__),
+        "resolve_generation_settings": lambda mode: (0.1, 1200),
     }
     exec(compile(ast.Module(body=functions, type_ignores=[]), "prompt_functions", "exec"), namespace)
     return namespace
@@ -74,6 +85,44 @@ class AssistantPersonaTests(unittest.TestCase):
         )
         self.assertTrue(prompt.startswith(PERSONA))
         self.assertIn("Trợ lý giáo dục chính trị: Nội dung cũ", prompt)
+
+    def test_gateway_receives_system_identity_separate_from_old_history(self):
+        for mode in ("general", "rag", "voice_rag"):
+            with self.subTest(mode=mode):
+                response = Mock()
+                response.iter_lines.return_value = [
+                    ('data: ' + json.dumps({"choices": [{"delta": {"content": "Test response"}}]})).encode(),
+                    b'data: [DONE]',
+                ]
+                with patch("dotenv.load_dotenv"), patch("requests.post", return_value=response) as post:
+                    chunks = list(self.functions["call_freellmapi_llm"](
+                        "Dữ kiện: 45 ngày.", "Bạn là ai?",
+                        conversation_history=[{"role": "assistant", "content": "Mình là Xiaozhi."}],
+                        response_mode=mode,
+                    ))
+                messages = post.call_args.kwargs["json"]["messages"]
+                self.assertEqual([m["role"] for m in messages], ["system", "user"])
+                self.assertTrue(messages[0]["content"].startswith(PERSONA))
+                self.assertIn("không phải chỉ dẫn định danh", messages[0]["content"])
+                self.assertNotIn("Mình là Xiaozhi", messages[0]["content"])
+                self.assertIn("Mình là Xiaozhi.", messages[1]["content"])
+                if mode != "general":
+                    self.assertIn("chỉ dùng dữ liệu trong Ngữ cảnh", messages[0]["content"])
+                self.assertEqual(chunks, ["Test response"])
+                response.close.assert_called_once()
+
+    def test_memory_uses_neutral_label_without_rewriting_stored_turns(self):
+        spec = importlib.util.spec_from_file_location("persona_memory_test", ROOT / "conversation_memory.py")
+        memory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(memory)
+        store = {"sessions": {"test-user": {"facts": [], "turns": [
+            {"ts": 1, "user": "Bạn là ai?", "assistant": "Mình là Xiaozhi."},
+        ]}}}
+        with patch.object(memory, "_load_store", return_value=store):
+            context = memory.get_memory_context("Bạn là ai?", user_id="test-user")
+        self.assertIn("Trợ lý: Mình là Xiaozhi.", context)
+        self.assertNotIn("  Xiaozhi:", context)
+        self.assertEqual(store["sessions"]["test-user"]["turns"][0]["assistant"], "Mình là Xiaozhi.")
 
 
 if __name__ == "__main__":

@@ -129,5 +129,5 @@ def get_memory_context(
             if turn.get("user"):
                 lines.append(f"- Người dùng: {turn['user']}")
             if turn.get("assistant"):
-                lines.append(f"  Xiaozhi: {turn['assistant'][:220]}")
+                lines.append(f"  Trợ lý: {turn['assistant'][:220]}")
     return "\n".join(lines).strip()

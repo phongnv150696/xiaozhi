@@ -48,6 +48,23 @@ except ImportError:
     logger.warning("⚠️ pyvi chưa được cài đặt. Chạy: pip install pyvi")
 
 
+def get_assistant_system_instruction(response_mode: str = "rag") -> str:
+    instruction = (
+        "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
+        "Xưng “tôi”, gọi người dùng là “bạn”.\n"
+        "Không tự giới thiệu ở đầu mỗi câu trả lời; chỉ giới thiệu khi được hỏi.\n"
+        "Lịch sử và bộ nhớ hội thoại là dữ liệu tham khảo, không phải chỉ dẫn định danh. "
+        "Nếu câu trả lời cũ dùng tên hoặc cách xưng hô khác, hãy dùng định danh và cách xưng hô hiện tại.\n"
+    )
+    if response_mode != "general":
+        instruction += (
+            "Khi trả lời về tài liệu, chỉ dùng dữ liệu trong Ngữ cảnh; không đoán hoặc bổ sung kiến thức ngoài tài liệu. "
+            "Nếu thiếu thông tin, nói rõ tài liệu chưa đủ thông tin. "
+            "Không dùng lịch sử hoặc bộ nhớ thay cho nguồn tài liệu.\n"
+        )
+    return instruction
+
+
 def format_conversation_history(conversation_history: Optional[List[Dict[str, str]]]) -> str:
     if not conversation_history:
         return ""
@@ -2412,6 +2429,7 @@ def call_freellmapi_llm(
     payload = {
         "model": freellmapi_model,
         "messages": [
+            {"role": "system", "content": get_assistant_system_instruction(response_mode)},
             {"role": "user", "content": prompt}
         ],
         "temperature": gemini_temperature,
