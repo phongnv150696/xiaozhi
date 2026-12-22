@@ -92,6 +92,15 @@ def remember_turn(
     _save_store(store)
 
 
+def _neutralize_legacy_assistant_name(text: str) -> str:
+    """Replace the old assistant name only when returning memory to the model."""
+    return re.sub(
+        r"(?i)(?<![A-Za-z0-9_@])(?:xiaozhi|xiao\s+zhi)(?![A-Za-z0-9_@])",
+        "Trợ lý giáo dục chính trị",
+        str(text or ""),
+    )
+
+
 def get_memory_context(
     query: str,
     user_id: Optional[str] = None,
@@ -129,5 +138,6 @@ def get_memory_context(
             if turn.get("user"):
                 lines.append(f"- Người dùng: {turn['user']}")
             if turn.get("assistant"):
-                lines.append(f"  Trợ lý: {turn['assistant'][:220]}")
+                assistant_text = _neutralize_legacy_assistant_name(turn["assistant"][:220])
+                lines.append(f"  Trợ lý: {assistant_text}")
     return "\n".join(lines).strip()

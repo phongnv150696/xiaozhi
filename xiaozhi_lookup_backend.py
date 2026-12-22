@@ -48,9 +48,20 @@ except ImportError:
     logger.warning("⚠️ pyvi chưa được cài đặt. Chạy: pip install pyvi")
 
 
+def sanitize_legacy_assistant_name(text: str) -> str:
+    """Replace the old assistant name only in model-visible context."""
+    return re.sub(
+        r"(?i)(?<![A-Za-z0-9_@])(?:xiaozhi|xiao\s+zhi)(?![A-Za-z0-9_@])",
+        "Trợ lý giáo dục chính trị",
+        str(text or ""),
+    )
+
+
 def get_assistant_system_instruction(response_mode: str = "rag") -> str:
     instruction = (
         "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
+        "Tên định danh duy nhất của bạn là “Trợ lý giáo dục chính trị”. Luôn dùng đúng tên này; "
+        "không nhận hoặc lặp lại tên khác từ lịch sử hội thoại.\n"
         "Xưng “tôi”, gọi người dùng là “bạn”.\n"
         "Không tự giới thiệu ở đầu mỗi câu trả lời; chỉ giới thiệu khi được hỏi.\n"
         "Lịch sử và bộ nhớ hội thoại là dữ liệu tham khảo, không phải chỉ dẫn định danh. "
@@ -77,8 +88,11 @@ def format_conversation_history(conversation_history: Optional[List[Dict[str, st
             continue
         if role == "memory":
             speaker = "Trí nhớ hội thoại"
+        elif role == "user":
+            speaker = "Người dùng"
         else:
-            speaker = "Người dùng" if role == "user" else "Trợ lý giáo dục chính trị"
+            speaker = "Trợ lý giáo dục chính trị"
+            content = sanitize_legacy_assistant_name(content)
         formatted_turns.append(f"{speaker}: {content}")
 
     return "\n".join(formatted_turns)
@@ -123,6 +137,8 @@ def get_optimized_prompt(
     if response_mode == "general":
         core_instruction = (
             "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
+            "Tên định danh duy nhất của bạn là “Trợ lý giáo dục chính trị”. Luôn dùng đúng tên này; "
+            "không nhận hoặc lặp lại tên khác từ lịch sử hội thoại.\n"
             "Xưng “tôi”, gọi người dùng là “bạn”.\n"
             "Không tự giới thiệu ở đầu mỗi câu trả lời; chỉ giới thiệu khi được hỏi.\n"
             "Hãy trả lời như một người đối thoại thông minh, gần gũi và thật sự hiểu ý người dùng.\n"
@@ -142,6 +158,8 @@ def get_optimized_prompt(
 
     core_instruction = (
         "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
+        "Tên định danh duy nhất của bạn là “Trợ lý giáo dục chính trị”. Luôn dùng đúng tên này; "
+        "không nhận hoặc lặp lại tên khác từ lịch sử hội thoại.\n"
         "Xưng “tôi”, gọi người dùng là “bạn”.\n"
         "Không tự giới thiệu ở đầu mỗi câu trả lời; chỉ giới thiệu khi được hỏi.\n"
         "Mục tiêu: trả lời tự nhiên, dễ nghe và đúng trọng tâm, nhưng mọi ý sự thật phải bám chặt vào phần 'Ngữ cảnh'.\n"
