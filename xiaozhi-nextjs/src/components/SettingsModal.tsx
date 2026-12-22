@@ -23,6 +23,9 @@ import {
   Search,
   Clock,
   RefreshCw,
+  Lock,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useAuthStore } from "@/lib/store";
 import { api } from "@/lib/api";
@@ -67,6 +70,15 @@ export default function SettingsModal({
   const [voiceSaveStatus, setVoiceSaveStatus] = useState("");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
+
+  // Change password state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordStatus, setPasswordStatus] = useState("");
 
   // Admin user approval state
   const [adminUsers, setAdminUsers] = useState<any[]>([]);
@@ -216,6 +228,54 @@ export default function SettingsModal({
     }, 1500);
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError("");
+    setPasswordStatus("");
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPasswordError("Vui lòng nhập đầy đủ mật khẩu hiện tại, mật khẩu mới và xác nhận.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError("Mật khẩu mới cần tối thiểu 8 ký tự.");
+      return;
+    }
+    if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setPasswordError("Mật khẩu mới cần có ít nhất một chữ cái và một chữ số.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Xác nhận mật khẩu mới không khớp.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError("Mật khẩu mới phải khác mật khẩu hiện tại.");
+      return;
+    }
+
+    setPasswordSaving(true);
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setPasswordStatus("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      await alert("Đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.", { kind: "success" });
+      logoutStore();
+      onClose();
+      router.push("/login");
+    } catch (err: any) {
+      const msg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Không thể đổi mật khẩu. Vui lòng thử lại.";
+      setPasswordError(msg);
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
   const handleLogout = async () => {
     const ok = await confirm("Bạn có chắc chắn muốn đăng xuất không?", {
       title: "Đăng xuất",
@@ -262,19 +322,20 @@ export default function SettingsModal({
     { id: "storage", label: "Bộ nhớ lưu trữ", icon: Database },
     { id: "billing", label: "Thanh toán", icon: CreditCard },
     { id: "profile", label: "Hồ sơ", icon: User },
+    { id: "password", label: "Đổi mật khẩu", icon: Lock },
     { id: "help", label: "Trợ giúp", icon: HelpCircle },
   ];
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4">
       {/* Modal Container */}
-      <div className="w-full max-w-4xl h-[560px] rounded-2xl border border-outline-variant bg-surface overflow-hidden flex shadow-2xl relative animate-fade-in-up text-on-surface">
+      <div className="w-full max-w-4xl h-[90dvh] sm:h-[600px] md:h-[560px] rounded-2xl border border-outline-variant bg-surface overflow-hidden flex flex-col md:flex-row shadow-2xl relative animate-fade-in-up text-on-surface">
 
         {/* Left Sidebar */}
-        <div className="w-60 bg-surface-container-low border-r border-outline-variant/60 p-4 flex flex-col justify-between flex-shrink-0 select-none">
+        <div className="w-full md:w-60 bg-surface-container-low border-b md:border-b-0 md:border-r border-outline-variant/60 p-3 sm:p-4 flex flex-col justify-between flex-shrink-0 select-none">
           <div>
             {/* Header / Close button */}
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center justify-between mb-3 md:mb-6">
               <span className="text-[10px] font-black uppercase tracking-[0.2em] text-on-surface-variant">Thiết lập</span>
               <button
                 onClick={onClose}
@@ -286,7 +347,7 @@ export default function SettingsModal({
             </div>
 
             {/* Nav list */}
-            <nav className="space-y-1">
+            <nav className="flex gap-1 overflow-x-auto pb-1 md:block md:space-y-1 md:overflow-visible md:pb-0">
               {menuItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -294,12 +355,12 @@ export default function SettingsModal({
                   <button
                     key={item.id}
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${isActive
+                    className={`flex shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors md:w-full ${isActive
                       ? "bg-surface-container-highest text-on-surface"
                       : "text-on-surface-variant hover:bg-surface-container-high/45 hover:text-on-surface"
                       }`}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 md:gap-3">
                       <Icon className={`h-4 w-4 ${isActive ? "text-indigo-400" : "text-on-surface-variant"}`} />
                       <span>{item.label}</span>
                     </div>
@@ -317,7 +378,7 @@ export default function SettingsModal({
           {/* Bottom Logout in Sidebar */}
           <button
             onClick={handleLogout}
-            className="flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-on-surface-variant hover:bg-red-500/10 hover:text-red-500 transition-colors text-left"
+            className="mt-2 flex items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-semibold text-on-surface-variant transition-colors hover:bg-red-500/10 hover:text-red-500 md:mt-0"
           >
             <User className="h-4 w-4 text-on-surface-variant/70" />
             <span>Đăng xuất tài khoản</span>
@@ -325,7 +386,7 @@ export default function SettingsModal({
         </div>
 
         {/* Right Content Panel */}
-        <div className="flex-1 p-6 overflow-y-auto flex flex-col bg-surface">
+        <div className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto flex flex-col bg-surface">
 
           {/* Tab 1: General */}
           {activeTab === "general" && (
@@ -809,6 +870,110 @@ export default function SettingsModal({
                   </code>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Tab: Change Password */}
+          {activeTab === "password" && (
+            <div className="space-y-5 text-on-surface">
+              <div>
+                <h3 className="text-base font-black text-on-surface">Đổi mật khẩu tài khoản</h3>
+                <p className="text-[11px] text-on-surface-variant mt-0.5">
+                  Cập nhật mật khẩu đăng nhập cho tài khoản {user?.email || "của bạn"}.
+                </p>
+              </div>
+
+              <form onSubmit={handleChangePassword} className="space-y-4 max-w-md">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-on-surface-variant">Mật khẩu hiện tại</label>
+                  <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 focus-within:border-outline">
+                    <Lock className="h-4 w-4 flex-shrink-0 text-on-surface-variant/70" />
+                    <input
+                      type={showPasswords ? "text" : "password"}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu hiện tại"
+                      autoComplete="current-password"
+                      className="min-w-0 flex-1 bg-transparent text-xs font-medium text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-on-surface-variant">Mật khẩu mới</label>
+                  <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 focus-within:border-outline">
+                    <Lock className="h-4 w-4 flex-shrink-0 text-on-surface-variant/70" />
+                    <input
+                      type={showPasswords ? "text" : "password"}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Tối thiểu 8 ký tự, có chữ cái và số"
+                      autoComplete="new-password"
+                      className="min-w-0 flex-1 bg-transparent text-xs font-medium text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-on-surface-variant">Xác nhận mật khẩu mới</label>
+                  <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 focus-within:border-outline">
+                    <Lock className="h-4 w-4 flex-shrink-0 text-on-surface-variant/70" />
+                    <input
+                      type={showPasswords ? "text" : "password"}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Nhập lại mật khẩu mới"
+                      autoComplete="new-password"
+                      className="min-w-0 flex-1 bg-transparent text-xs font-medium text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPasswords((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-on-surface transition-colors"
+                >
+                  {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  {showPasswords ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                </button>
+
+                {passwordError && (
+                  <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-400">
+                    {passwordError}
+                  </div>
+                )}
+                {passwordStatus && (
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-400">
+                    {passwordStatus}
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-outline-variant bg-surface-container-low/40 p-3.5">
+                  <p className="text-[10px] font-semibold leading-relaxed text-on-surface-variant">
+                    Mật khẩu mới cần tối thiểu 8 ký tự, gồm ít nhất một chữ cái và một chữ số.
+                    Sau khi đổi thành công, các phiên đăng nhập khác sẽ bị thu hồi và bạn cần đăng nhập lại.
+                  </p>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={passwordSaving}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-on-surface px-4 py-2.5 text-xs font-black text-surface transition-all hover:bg-on-surface/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                >
+                  {passwordSaving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Đang cập nhật...
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-4 w-4" />
+                      Đổi mật khẩu
+                    </>
+                  )}
+                </button>
+              </form>
             </div>
           )}
 

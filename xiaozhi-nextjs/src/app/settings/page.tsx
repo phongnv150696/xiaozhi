@@ -14,11 +14,14 @@ import {
   Lightbulb,
   RefreshCw,
   CheckCircle2,
+  Lock,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { checkAuth } = useAuthStore();
+  const { checkAuth, logout: logoutStore } = useAuthStore();
   const { alert } = useDialog();
   const [selectedModel, setSelectedModel] = useState("auto");
   const [apiKey, setApiKey] = useState("");
@@ -26,6 +29,12 @@ export default function SettingsPage() {
   const [isSavingModel, setIsSavingModel] = useState(false);
   const [availableModels, setAvailableModels] = useState<any[]>([]);
   const [hasApiKeyConfigured, setHasApiKeyConfigured] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
 
   useEffect(() => {
     if (!checkAuth()) {
@@ -56,6 +65,49 @@ export default function SettingsPage() {
       }
     } catch (error) {
       console.error("Failed to load model config:", error);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setPasswordError("");
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPasswordError("Vui lòng nhập đầy đủ mật khẩu hiện tại, mật khẩu mới và xác nhận.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError("Mật khẩu mới cần tối thiểu 8 ký tự.");
+      return;
+    }
+    if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setPasswordError("Mật khẩu mới cần có ít nhất một chữ cái và một chữ số.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Xác nhận mật khẩu mới không khớp.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError("Mật khẩu mới phải khác mật khẩu hiện tại.");
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      await alert("Đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.", { kind: "success" });
+      logoutStore();
+      router.push("/login");
+    } catch (error: any) {
+      setPasswordError(
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          "Không thể đổi mật khẩu. Vui lòng thử lại."
+      );
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -240,6 +292,97 @@ export default function SettingsPage() {
               >
                 <CloudUpload className="h-4 w-4" />
                 <span>Lưu địa chỉ kết nối</span>
+              </button>
+            </div>
+          </TacticalCard>
+
+          {/* Card 3: Change account password */}
+          <TacticalCard title="Đổi mật khẩu tài khoản" icon={<Lock className="h-4.5 w-4.5" />}>
+            <div className="space-y-4">
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-on-surface-variant">Mật khẩu hiện tại</label>
+                <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 focus-within:border-emerald-500">
+                  <Lock className="h-4 w-4 flex-shrink-0 text-on-surface-variant/70" />
+                  <input
+                    type={showPasswords ? "text" : "password"}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu hiện tại"
+                    autoComplete="current-password"
+                    className="min-w-0 flex-1 bg-transparent text-sm font-medium text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-on-surface-variant">Mật khẩu mới</label>
+                <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 focus-within:border-emerald-500">
+                  <Lock className="h-4 w-4 flex-shrink-0 text-on-surface-variant/70" />
+                  <input
+                    type={showPasswords ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Tối thiểu 8 ký tự, có chữ cái và số"
+                    autoComplete="new-password"
+                    className="min-w-0 flex-1 bg-transparent text-sm font-medium text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-on-surface-variant">Xác nhận mật khẩu mới</label>
+                <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 focus-within:border-emerald-500">
+                  <Lock className="h-4 w-4 flex-shrink-0 text-on-surface-variant/70" />
+                  <input
+                    type={showPasswords ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleChangePassword();
+                    }}
+                    placeholder="Nhập lại mật khẩu mới"
+                    autoComplete="new-password"
+                    className="min-w-0 flex-1 bg-transparent text-sm font-medium text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPasswords((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-on-surface transition-colors"
+              >
+                {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showPasswords ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+              </button>
+
+              {passwordError && (
+                <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-500 dark:text-red-400">
+                  {passwordError}
+                </div>
+              )}
+
+              <p className="text-[11px] font-medium text-on-surface-variant">
+                Mật khẩu mới cần tối thiểu 8 ký tự, gồm ít nhất một chữ cái và một chữ số. Sau khi đổi thành công,
+                các phiên đăng nhập khác sẽ bị thu hồi và bạn cần đăng nhập lại.
+              </p>
+
+              <button
+                onClick={handleChangePassword}
+                disabled={isChangingPassword}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-on-surface py-2.5 text-sm font-bold text-surface shadow-sm transition-all duration-150 hover:bg-on-surface/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isChangingPassword ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                    <span>Đang cập nhật...</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    <span>Đổi mật khẩu</span>
+                  </>
+                )}
               </button>
             </div>
           </TacticalCard>

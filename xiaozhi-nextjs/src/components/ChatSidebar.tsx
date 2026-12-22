@@ -23,6 +23,7 @@ import {
   HelpCircle,
   Database,
   UserCheck,
+  Lock,
 } from "lucide-react";
 import { useAuthStore } from "@/lib/store";
 import { useClickOutside } from "@/lib/useClickOutside";
@@ -458,6 +459,17 @@ export default function ChatSidebar({
               >
                 <User className="h-3.5 w-3.5 text-indigo-400" />
                 <span>Hồ sơ</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  onOpenProfile?.('password');
+                  setShowProfileDropdown(false);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+              >
+                <Lock className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Đổi mật khẩu</span>
               </button>
 
               <button
