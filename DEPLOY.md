@@ -1,10 +1,17 @@
 # Đưa mã nguồn lên GitHub và chạy frontend trên Vercel
 
+> **Backend chạy trên Termux/Android** theo [TERMUX.md](TERMUX.md), không dùng
+> systemd/UFW/fail2ban/Nginx Ubuntu. Các file `deploy/nginx.conf` và
+> `deploy/harden_ubuntu.sh` chỉ là legacy cho VPS Ubuntu, **không dùng cho Termux**
+> và đã được đánh dấu tương ứng.
+
 ## Kiến trúc
 
 - GitHub lưu mã nguồn Python ở thư mục gốc và frontend ở `xiaozhi-nextjs/`.
 - Vercel build frontend Next.js thành web tĩnh (`output: 'export'`, đầu ra `out/`).
-- Backend Python, dữ liệu RAG, SQLite và các dịch vụ mô hình chạy riêng trên máy chủ có lưu trữ bền vững. Không deploy toàn bộ backend này như một Vercel Function.
+- Backend Python, dữ liệu RAG, SQLite và các dịch vụ mô hình chạy trên **Termux**
+  (hoặc máy chủ có lưu trữ bền vững), bind loopback và public qua tunnel HTTPS có
+  kiểm soát truy cập. Không deploy toàn bộ backend này như một Vercel Function.
 - Các thư mục dữ liệu, `.env`, database và repo bên thứ ba được loại khỏi Git bằng `.gitignore`. Chúng không bị xóa trên máy.
 
 ## 1. Tạo repository GitHub
@@ -39,23 +46,36 @@ git push -u origin main
 
 Các thư mục `freellmapi/`, `xiaozhi-local-chat/`, `xiaozhi-esp32-main/` hiện được loại vì chứa repo phụ, tài liệu hoặc thành phần riêng. Nếu backend cần chúng, cài riêng trên máy chủ sau khi kiểm tra license và cấu hình; repo chính chưa phải bộ đóng gói backend độc lập.
 
-## 2. Chuẩn bị backend HTTPS
+## 2. Chuẩn bị backend HTTPS trên Termux
 
-Có thể giữ backend trên máy hiện tại và dùng tunnel để thử nghiệm, hoặc triển khai lên VPS có ổ đĩa bền vững để chạy lâu dài. Kiểm tra `deploy/nginx.conf`, `deploy/harden_ubuntu.sh`, `AUTH_SECURITY.md` và các phụ thuộc thực tế trước khi triển khai. `requirements-api.txt` chỉ là danh sách API tối thiểu, không đảm bảo đủ toàn bộ thư viện RAG/mô hình.
+Làm theo [TERMUX.md](TERMUX.md): cài gói Termux, chạy
+`bash deploy/termux/install.sh`, sinh `.env` production bằng
+`deploy/termux/generate_env.py`, khởi động bằng
+`bash deploy/termux/xiaozhi.sh start`, rồi tạo Cloudflare Tunnel + Access chỉ
+tới `127.0.0.1:5000`. Không mở cổng 5000/3001/5002 ra Internet.
 
-Trong `.env` **của backend**, đặt:
+Trong `.env` **của backend** (mẫu đầy đủ ở `.env.example`), các giá trị quan trọng:
 
 ```dotenv
+APP_ENV=production
+API_HOST=127.0.0.1
 FLASK_DEBUG=false
-JWT_SECRET_KEY=REPLACE_WITH_A_LONG_RANDOM_SECRET
+JWT_SECRET_KEY=<CHUOI_NGAU_NHIEN_DAI_TU_SINH>
 CORS_ALLOWED_ORIGINS=https://YOUR_PROJECT.vercel.app
+PUBLIC_REGISTRATION_ENABLED=false
+ENABLE_DEMO_BILLING=false
+ADMIN_INITIAL_PASSWORD=<MAT_KHAU_MANH_TU_SINH>
+PUBLIC_API_BASE_URL=https://YOUR_BACKEND_DOMAIN
+TRUSTED_PROXY_IPS=127.0.0.1,::1
 ```
 
-- Sinh secret riêng, không dùng chuỗi mẫu và không commit `.env`.
-- Dùng WSGI server phù hợp khi chạy production, đặt sau reverse proxy HTTPS; không công khai Flask development server.
-- Cho phép đúng origin Vercel. Nếu dùng tên miền riêng, thêm origin đó vào danh sách phân cách bằng dấu phẩy. Không mở CORS `*` chỉ để khắc phục lỗi.
-- Nếu thử bằng tunnel, máy và backend phải luôn chạy; URL tunnel có thể đổi sau mỗi lần khởi động. Cập nhật biến Vercel và redeploy khi URL thay đổi.
-- Sao lưu SQLite, dữ liệu và secret trên máy chủ; chúng không được lưu trong GitHub.
+- Sinh secret riêng bằng `deploy/termux/generate_env.py`, không dùng chuỗi mẫu và không commit `.env`.
+- Production dùng `wsgi.py` (Waitress) sau tunnel; không công khai Flask development server.
+- Cho phép đúng origin Vercel. Nếu dùng tên miền riêng, thêm origin đó vào danh sách phân cách bằng dấu phẩy. Không mở CORS `*` chỉ để khắc phục lỗi CORS.
+- Nếu thử bằng tunnel nhanh (`trycloudflare.com`), URL đổi sau mỗi lần khởi động và không có Access policy; chỉ dùng tạm thời, không dùng production. Cập nhật biến Vercel và redeploy khi URL thay đổi.
+- Audio được phục vụ qua API chính bằng URL ký HMAC ngắn hạn (`/api/audio/list`, `/api/audio/play/<file>`); không dùng/chạy public cổng 5002.
+- Sao lưu SQLite, dữ liệu và secret trên máy chủ bằng `bash deploy/termux/xiaozhi.sh backup`; chúng không được lưu trong GitHub.
+- `deploy/nginx.conf` và `deploy/harden_ubuntu.sh` là legacy cho VPS Ubuntu có systemd/root, không áp dụng cho Termux.
 
 ## 3. Import frontend vào Vercel
 
@@ -79,8 +99,10 @@ Không đưa `GEMINI_API_KEY`, `JWT_SECRET_KEY`, token TTS hoặc mật khẩu v
 ## 4. Kiểm tra sau deploy
 
 - Mở trực tiếp và tải lại `/login`, `/chat`, `/documents` để kiểm tra route tĩnh.
-- Kiểm tra đăng ký/đăng nhập và một yêu cầu tìm kiếm bằng dữ liệu thử nghiệm.
+- Kiểm tra đăng ký/đăng nhập (production: đăng ký công khai phải bị 403) và một yêu cầu tìm kiếm bằng dữ liệu thử nghiệm.
+- Kiểm tra RAG trực tiếp trên UI: hỏi câu tổng hợp nhiều dữ kiện, xác nhận đúng nguồn, đúng ngữ cảnh và đúng nội dung trả lời; kiểm tra trang Âm thanh phát file qua URL đã ký.
 - Trong DevTools > Network, request `/api/...` phải đi tới backend HTTPS, không phải domain Vercel hoặc localhost.
+- Kiểm tra nạp tiền demo bị khoá (403 `DEMO_BILLING_DISABLED`), URL audio không ký bị 403, và các endpoint admin-only từ chối user thường.
 - Nếu vẫn gọi backend cũ: xóa mục `xiaozhi_backend_url` trong localStorage của site hoặc cập nhật địa chỉ trong phần cài đặt. Giá trị đã lưu ưu tiên cao hơn biến môi trường.
 - Nếu lỗi CORS: kiểm tra origin frontend chính xác trong `CORS_ALLOWED_ORIGINS`, rồi restart backend.
 - Nếu Vercel chặn phiên bản Next.js do lỗ hổng: nâng Next.js và `eslint-config-next` lên bản còn được hỗ trợ/đã vá, cập nhật lockfile rồi build kiểm thử lại; không tắt bảo vệ để deploy.

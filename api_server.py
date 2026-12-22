@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import sys
 import time
+import urllib.parse
 import uuid
 from functools import wraps
 from pathlib import Path
@@ -17,9 +18,31 @@ from pathlib import Path
 import jwt
 import requests
 import yaml
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
+from dotenv import load_dotenv
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from security_config import (
+    AUDIO_EXTENSIONS,
+    build_scoped_filename,
+    is_acceptable_jwt_secret,
+    is_production,
+    is_safe_document_name,
+    is_strong_admin_password,
+    is_valid_device_id,
+    is_valid_model_id,
+    parse_bool,
+    production_problems,
+    resolve_client_ip,
+    sign_audio_filename,
+    verify_audio_signature,
+)
+
+# Load the project .env explicitly (independent of the process cwd). External
+# environment variables still win because override defaults to False.
+load_dotenv(Path(__file__).resolve().with_name('.env'))
 
 # @app.route('/api/search', methods=['POST'])
 # @token_required
@@ -90,7 +113,7 @@ def search(current_user):
                     'source': audio_match
                 }],
                 'message': f"🎵 Đang phát âm thanh: **{audio_match}**",
-                'audio_url': f"http://localhost:5002/api/audio/play/{audio_match}",
+                'audio_url': _build_audio_url(audio_match, absolute=True),
                 'is_audio': True
             }), 200
 
@@ -214,6 +237,17 @@ from conversation_memory import get_memory_context, remember_turn
 from property_graph_context import get_graph_context
 from device_config import get_device_config, list_device_configs, save_device_config
 
+# Production must fail closed on unsafe defaults (placeholder JWT, wildcard
+# CORS, default admin password, demo billing, debug mode, public API bind).
+APP_ENV = os.getenv('APP_ENV', 'development').strip().lower() or 'development'
+IS_PRODUCTION = is_production()
+if IS_PRODUCTION:
+    _production_problems = production_problems()
+    if _production_problems:
+        raise RuntimeError(
+            "Cấu hình production chưa an toàn:\n- " + "\n- ".join(_production_problems)
+        )
+
 # Simple in-memory user store (replace with database in production)
 USERS_DB = {
     "admin@xiaozhi.local": {
@@ -225,6 +259,7 @@ USERS_DB = {
 
 # User model configurations (in-memory, replace with database in production)
 USER_MODEL_CONFIGS = {}
+_DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32))
 
 BILLING_STATE_PATH = Path(os.path.dirname(os.path.abspath(__file__))) / 'billing_state.json'
 DOCUMENT_OWNERS_PATH = Path(os.path.dirname(os.path.abspath(__file__))) / 'document_owners.json'
@@ -300,10 +335,14 @@ TTS_VOICES = VIETTEL_TTS_VOICES + FPT_TTS_VOICES
 TTS_VOICE_MAP = {item['id']: item for item in TTS_VOICES}
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_UPLOAD_BYTES', str(20 * 1024 * 1024)))
+app.config['JSON_AS_ASCII'] = False
 
 # Restrict CORS origins (defaults to local frontend origins; set CORS_ALLOWED_ORIGINS in .env for production)
 _cors_origins_env = os.getenv('CORS_ALLOWED_ORIGINS', '').strip()
 if _cors_origins_env == '*':
+    if IS_PRODUCTION:
+        raise RuntimeError("CORS_ALLOWED_ORIGINS không được là '*' trong production.")
     CORS(app)
 else:
     _allowed_origins = [o.strip() for o in _cors_origins_env.split(',') if o.strip()] or [
@@ -322,11 +361,23 @@ ACCESS_TOKEN_MINUTES = int(os.getenv('ACCESS_TOKEN_MINUTES', '15'))
 REFRESH_TOKEN_DAYS = int(os.getenv('REFRESH_TOKEN_DAYS', '30'))
 LOGIN_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv('LOGIN_RATE_LIMIT_WINDOW_SECONDS', '900'))
 LOGIN_RATE_LIMIT_MAX_ATTEMPTS = int(os.getenv('LOGIN_RATE_LIMIT_MAX_ATTEMPTS', '5'))
-LOGIN_ATTEMPTS = {}
+REGISTER_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv('REGISTER_RATE_LIMIT_WINDOW_SECONDS', '3600'))
+REGISTER_RATE_LIMIT_MAX_ATTEMPTS = int(os.getenv('REGISTER_RATE_LIMIT_MAX_ATTEMPTS', '10'))
+# In production public registration is closed by default; an explicit
+# PUBLIC_REGISTRATION_ENABLED=true is rejected by production_problems().
+PUBLIC_REGISTRATION_ENABLED = parse_bool(os.getenv('PUBLIC_REGISTRATION_ENABLED'), not IS_PRODUCTION)
+LOGIN_ATTEMPTS = {}  # key -> list of timestamps, also used for registration rate limiting
+_LAST_RATE_LIMIT_PRUNE = 0.0
 
 
 def _load_jwt_secret():
     env_secret = os.getenv('JWT_SECRET_KEY', '').strip()
+    if IS_PRODUCTION:
+        if not is_acceptable_jwt_secret(env_secret):
+            raise RuntimeError(
+                "JWT_SECRET_KEY production không hợp lệ; cần chuỗi ngẫu nhiên tối thiểu 32 ký tự, không dùng giá trị mẫu."
+            )
+        return env_secret
     if env_secret and env_secret != 'your-secret-key-change-in-production':
         return env_secret
 
@@ -336,6 +387,10 @@ def _load_jwt_secret():
 
     generated_secret = secrets.token_urlsafe(64)
     JWT_SECRET_PATH.write_text(generated_secret, encoding='utf-8')
+    try:
+        JWT_SECRET_PATH.chmod(0o600)
+    except OSError:
+        pass
     return generated_secret
 
 
@@ -351,6 +406,12 @@ GEMINI_RATE_LIMIT_MESSAGE = (
 def _llm_error_message(chunk: str) -> str:
     text = chunk or ""
     lowered = text.lower()
+    if "freellmapi" in lowered:
+        if "401" in text or "403" in text or "thiếu freellmapi_key" in lowered:
+            return "FreeLLMAPI: lỗi xác thực hoặc thiếu FREELLMAPI_KEY. Kiểm tra API key trong cấu hình máy chủ."
+        if "429" in text or "quota" in lowered:
+            return "FreeLLMAPI đang giới hạn lượt gọi (429). Vui lòng thử lại sau."
+        return "Không thể nhận câu trả lời từ FreeLLMAPI. Kiểm tra gateway và kết nối mạng; các kết quả tài liệu bên dưới vẫn có thể xem được."
     if "429" in text or "resource_exhausted" in lowered or "quota" in lowered:
         return GEMINI_RATE_LIMIT_MESSAGE
     return "Tôi đang gặp lỗi khi gọi mô hình. Bạn vui lòng thử lại sau."
@@ -694,22 +755,57 @@ def _get_user_by_email(email):
 
 
 def _login_rate_key(email):
-    forwarded_for = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-    ip_address = forwarded_for or request.remote_addr or 'unknown'
-    return f"{ip_address}:{_normalize_email(email)}"
+    return f"login:{_get_client_ip()}:{_normalize_email(email)}"
+
+
+def _is_rate_limited(key, max_attempts, window_seconds):
+    now = time.time()
+    attempts = [ts for ts in LOGIN_ATTEMPTS.get(key, []) if now - ts < window_seconds]
+    if attempts:
+        LOGIN_ATTEMPTS[key] = attempts
+    else:
+        LOGIN_ATTEMPTS.pop(key, None)
+    return len(attempts) >= max_attempts
+
+
+def _record_rate_attempt(key):
+    LOGIN_ATTEMPTS.setdefault(key, []).append(time.time())
+
+
+def _prune_rate_limits(now=None):
+    global _LAST_RATE_LIMIT_PRUNE
+    now = time.time() if now is None else now
+    if now - _LAST_RATE_LIMIT_PRUNE < 60 and len(LOGIN_ATTEMPTS) < 2048:
+        return
+    _LAST_RATE_LIMIT_PRUNE = now
+    max_window = max(LOGIN_RATE_LIMIT_WINDOW_SECONDS, REGISTER_RATE_LIMIT_WINDOW_SECONDS)
+    for key in list(LOGIN_ATTEMPTS):
+        attempts = [ts for ts in LOGIN_ATTEMPTS.get(key, []) if now - ts < max_window]
+        if attempts:
+            LOGIN_ATTEMPTS[key] = attempts
+        else:
+            LOGIN_ATTEMPTS.pop(key, None)
+    for key, ts in list(_IP_PROBE_STRIKES.items()):
+        strikes = [strike for strike in ts if now - strike < _IP_BAN_WINDOW_SECONDS]
+        if strikes:
+            _IP_PROBE_STRIKES[key] = strikes
+        else:
+            _IP_PROBE_STRIKES.pop(key, None)
+    for ip, until in list(_BANNED_IPS.items()):
+        if until <= now:
+            _BANNED_IPS.pop(ip, None)
 
 
 def _is_login_rate_limited(email):
-    key = _login_rate_key(email)
-    now = time.time()
-    attempts = [ts for ts in LOGIN_ATTEMPTS.get(key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SECONDS]
-    LOGIN_ATTEMPTS[key] = attempts
-    return len(attempts) >= LOGIN_RATE_LIMIT_MAX_ATTEMPTS
+    return _is_rate_limited(
+        _login_rate_key(email),
+        LOGIN_RATE_LIMIT_MAX_ATTEMPTS,
+        LOGIN_RATE_LIMIT_WINDOW_SECONDS,
+    )
 
 
 def _record_failed_login(email):
-    key = _login_rate_key(email)
-    LOGIN_ATTEMPTS.setdefault(key, []).append(time.time())
+    _record_rate_attempt(_login_rate_key(email))
 
 
 FREE_DAILY_REQUEST_LIMIT = int(os.getenv('FREE_DAILY_REQUEST_LIMIT', '20'))
@@ -827,8 +923,17 @@ def _init_auth_db():
             exists = conn.execute('SELECT id, password_hash FROM users WHERE email = ?', (normalized_email,)).fetchone()
             if exists:
                 if normalized_email == 'admin@xiaozhi.local' and check_password_hash(exists['password_hash'], 'admin123'):
+                    if IS_PRODUCTION:
+                        raise RuntimeError(
+                            "Tài khoản admin@xiaozhi.local vẫn dùng mật khẩu mặc định 'admin123'. "
+                            "Chạy: python deploy/reset_admin_password.py --root <APP_DIR> rồi khởi động lại dịch vụ."
+                        )
                     logger.warning("⚠️ SECURITY WARNING: Tài khoản admin@xiaozhi.local vẫn đang dùng mật khẩu mặc định 'admin123'. Hãy đổi mật khẩu ngay trước khi deploy lên Internet!")
                 continue
+            if normalized_email == 'admin@xiaozhi.local' and IS_PRODUCTION and not is_strong_admin_password(pw_to_use):
+                raise RuntimeError(
+                    "ADMIN_INITIAL_PASSWORD chưa được đặt đủ mạnh cho production (>=12 ký tự, có chữ và số)."
+                )
             if normalized_email == 'admin@xiaozhi.local' and pw_to_use == 'admin123':
                 logger.warning("⚠️ SECURITY WARNING: Đang khởi tạo admin@xiaozhi.local với mật khẩu mặc định 'admin123'. Hãy đặt ADMIN_INITIAL_PASSWORD trong .env hoặc đổi mật khẩu ngay!")
             conn.execute(
@@ -846,9 +951,6 @@ def _init_auth_db():
                     now,
                 ),
             )
-
-
-_init_auth_db()
 
 
 def token_required(f):
@@ -891,6 +993,108 @@ def token_required(f):
         return f(current_user, *args, **kwargs)
     
     return decorated
+
+
+_init_auth_db()
+
+
+# ============================================================================
+# Signed audio delivery (replaces the public :5002 audio server in production)
+# ============================================================================
+
+AUDIO_DIR = (BASE_DIR / 'data' / 'audio_templates').resolve()
+DATAHOC_DIR = (BASE_DIR / 'data' / 'datahoc').resolve()
+AUDIO_URL_TTL_SECONDS = max(60, int(os.getenv('AUDIO_URL_TTL_SECONDS', '3600')))
+
+
+def _find_audio_file(filename: str):
+    if not is_safe_document_name(filename):
+        return None
+    if Path(filename).suffix.lower() not in AUDIO_EXTENSIONS:
+        return None
+    for base_dir in (AUDIO_DIR, DATAHOC_DIR):
+        candidate = (base_dir / filename).resolve()
+        if candidate.parent == base_dir and candidate.is_file():
+            return candidate
+    return None
+
+
+def _public_base_url() -> str:
+    configured = os.getenv('PUBLIC_API_BASE_URL', '').strip().rstrip('/')
+    if configured:
+        return configured
+    scheme = request.scheme
+    # Behind cloudflared/Nginx the local hop is HTTP; honor the edge scheme.
+    remote = request.remote_addr or ''
+    from security_config import trusted_proxy_networks, _is_trusted_ip
+    if _is_trusted_ip(remote, trusted_proxy_networks()):
+        forwarded_proto = (request.headers.get('X-Forwarded-Proto') or '').split(',')[0].strip().lower()
+        if forwarded_proto in {'http', 'https'}:
+            scheme = forwarded_proto
+    return f"{scheme}://{request.host}"
+
+
+def _build_audio_url(filename: str, absolute: bool = True) -> str:
+    expires_at = int(time.time()) + AUDIO_URL_TTL_SECONDS
+    signature = sign_audio_filename(app.config['SECRET_KEY'], filename, expires_at)
+    path = (
+        '/api/audio/play/'
+        + urllib.parse.quote(filename, safe='')
+        + f'?exp={expires_at}&sig={signature}'
+    )
+    return (_public_base_url() + path) if absolute else path
+
+
+@app.route('/api/audio/list', methods=['GET'])
+@token_required
+def list_audio_files(current_user):
+    """List bundled audio templates with short-lived signed URLs."""
+    files = []
+    if AUDIO_DIR.exists():
+        for file_path in AUDIO_DIR.glob('*'):
+            if not file_path.is_file() or file_path.suffix.lower() not in AUDIO_EXTENSIONS:
+                continue
+            files.append({
+                'name': file_path.stem,
+                'filename': file_path.name,
+                'size': file_path.stat().st_size,
+                'url': _build_audio_url(file_path.name, absolute=True),
+            })
+    files.sort(key=lambda item: item['name'].lower())
+    return jsonify({'count': len(files), 'files': files}), 200
+
+
+@app.route('/api/audio/play/<path:filename>', methods=['GET'])
+def play_audio_file(filename):
+    """Serve audio only with a valid, unexpired HMAC signature."""
+    # Werkzeug/Flask already percent-decodes the URL path exactly once. Do not
+    # call unquote() again or a literal filename such as "a%20b.wav" would be
+    # misread as "a b.wav" (signature mismatch / wrong file lookup).
+    if not is_safe_document_name(filename):
+        return jsonify({'error': 'Invalid filename'}), 400
+    if not verify_audio_signature(
+        app.config['SECRET_KEY'],
+        filename,
+        request.args.get('exp'),
+        request.args.get('sig', ''),
+    ):
+        return jsonify({'error': 'AUDIO_SIGNATURE_REQUIRED'}), 403
+    # Look up the file only after the signature check so unauthenticated callers
+    # cannot probe which audio filenames exist.
+    file_path = _find_audio_file(filename)
+    if file_path is None:
+        return jsonify({'error': 'File not found'}), 404
+    ext = file_path.suffix.lower()
+    mimetype = 'audio/mpeg' if ext == '.mp3' else (
+        'audio/ogg' if ext == '.ogg' else ('audio/mp4' if ext == '.m4a' else 'audio/wav')
+    )
+    return send_file(
+        file_path,
+        mimetype=mimetype,
+        as_attachment=False,
+        download_name=filename,
+        conditional=True,
+    )
 
 
 class _BytesUploadedFile:
@@ -973,18 +1177,13 @@ def _is_document_owned_by_user(filename: str, user_or_email) -> bool:
     meta = _load_document_owners().get(str(filename), {})
     owner = meta.get('owner', '')
     if not owner:
-        return True
+        # Shared/bundled documents without an owner can only be managed by admin.
+        return False
     return _normalize_doc_owner(owner) == _normalize_doc_owner(user_email)
 
 
 def _make_user_scoped_filename(filename: str, user_email: str) -> str:
-    stem = Path(filename).stem
-    suffix = Path(filename).suffix
-    owner_hash = hashlib.sha256(_normalize_doc_owner(user_email).encode('utf-8')).hexdigest()[:10]
-    safe_stem = stem.translate(str.maketrans({"-": "_", ".": "_", " ": "_"}))
-    if safe_stem.endswith(f"__{owner_hash}"):
-        return f"{safe_stem}{suffix}"
-    return f"{safe_stem}__{owner_hash}{suffix}"
+    return build_scoped_filename(filename, user_email) or ""
 
 
 def _convert_file_to_markdown(file_name: str, file_bytes: bytes, file_ext: str):
@@ -1069,7 +1268,10 @@ def login():
         return jsonify({'error': 'Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau.'}), 429
     
     user = _get_user_by_email(email)
-    if not user or not check_password_hash(user['password_hash'], password):
+    # Verify against a dummy hash when the user does not exist to reduce timing leaks.
+    password_hash = user['password_hash'] if user else _DUMMY_PASSWORD_HASH
+    password_ok = check_password_hash(password_hash, password)
+    if not user or not password_ok:
         _record_failed_login(email)
         return jsonify({'error': 'Thông tin đăng nhập không chính xác'}), 401
 
@@ -1095,7 +1297,7 @@ def login():
     token = _create_access_token(user)
     refresh_token = _create_refresh_session(
         user,
-        request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or request.remote_addr,
+        _get_client_ip(),
         request.headers.get('User-Agent', ''),
     )
     
@@ -1111,10 +1313,18 @@ def login():
 @app.route('/api/auth/register', methods=['POST'])
 def register():
     """Register new user with Admin approval logic (pending status)"""
+    if not PUBLIC_REGISTRATION_ENABLED:
+        return jsonify({'error': 'PUBLIC_REGISTRATION_DISABLED', 'message': 'Đăng ký công khai đang tắt. Vui lòng liên hệ quản trị viên.'}), 403
+
+    register_key = f"register:{_get_client_ip()}"
+    if _is_rate_limited(register_key, REGISTER_RATE_LIMIT_MAX_ATTEMPTS, REGISTER_RATE_LIMIT_WINDOW_SECONDS):
+        return jsonify({'error': 'Quá nhiều yêu cầu đăng ký. Vui lòng thử lại sau.'}), 429
+    _record_rate_attempt(register_key)
+
     data = request.get_json() or {}
     email = _normalize_email(data.get('email'))
     password = data.get('password', '')
-    full_name = str(data.get('full_name', '')).strip()
+    full_name = str(data.get('full_name', '')).strip()[:120]
     
     if not email or not password:
         return jsonify({'error': 'Vui lòng nhập Số điện thoại/Email và mật khẩu'}), 400
@@ -1197,7 +1407,7 @@ def refresh_token():
     new_access_token = _create_access_token(user)
     new_refresh_token = _create_refresh_session(
         user,
-        request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or request.remote_addr,
+        _get_client_ip(),
         request.headers.get('User-Agent', ''),
     )
 
@@ -1288,6 +1498,19 @@ def logout(current_user):
 # Billing / Credit Endpoints
 # ============================================================================
 
+def _demo_billing_enabled():
+    # Demo top-up/payment endpoints grant credit without a real gateway. They
+    # stay disabled unless explicitly enabled for local development/testing.
+    return parse_bool(os.getenv('ENABLE_DEMO_BILLING'), False)
+
+
+def _demo_billing_disabled_response():
+    return jsonify({
+        'error': 'DEMO_BILLING_DISABLED',
+        'message': 'Chức năng nạp tiền mô phỏng đã bị tắt. Cần tích hợp cổng thanh toán thật trên production.',
+    }), 403
+
+
 @app.route('/api/billing/wallet', methods=['GET'])
 @token_required
 def get_billing_wallet(current_user):
@@ -1322,6 +1545,8 @@ def get_billing_plans(current_user):
 @app.route('/api/billing/topup', methods=['POST'])
 @token_required
 def topup_billing_wallet(current_user):
+    if not _demo_billing_enabled():
+        return _demo_billing_disabled_response()
     data = request.get_json() or {}
     package_id = (data.get('package_id') or '').strip()
     wallet, tx = _topup_wallet(current_user, package_id)
@@ -1352,6 +1577,8 @@ def downgrade_billing_wallet(current_user):
 @app.route('/api/billing/payments/create', methods=['POST'])
 @token_required
 def create_billing_payment(current_user):
+    if not _demo_billing_enabled():
+        return _demo_billing_disabled_response()
     data = request.get_json() or {}
     package_id = (data.get('package_id') or '').strip()
     gateway = (data.get('gateway') or 'vnpay').strip().lower()
@@ -1385,6 +1612,8 @@ def create_billing_payment(current_user):
 @app.route('/api/billing/payments/mock-ipn', methods=['POST'])
 @token_required
 def mock_billing_payment_ipn(current_user):
+    if not _demo_billing_enabled():
+        return _demo_billing_disabled_response()
     data = request.get_json() or {}
     order_id = (data.get('order_id') or '').strip()
     signature = (data.get('signature') or '').strip()
@@ -1549,7 +1778,7 @@ def search(current_user):
                     'source': audio_match
                 }],
                 'message': f"🎵 Đang phát âm thanh: **{audio_match}**",
-                'audio_url': f"http://localhost:5002/api/audio/play/{audio_match}",
+                'audio_url': _build_audio_url(audio_match, absolute=True),
                 'is_audio': True
             }), 200
 
@@ -1714,7 +1943,7 @@ def search(current_user):
                 logger.info(f"✅ LLM generated answer: {len(llm_answer)} chars")
                 
                 # If no valid answer was generated or error occurred, provide fallback
-                if not llm_answer or llm_answer.strip() == "" or "lỗi khi gọi mô hình" in llm_answer:
+                if not llm_answer or llm_answer.strip() == "":
                     logger.warning("⚠️ LLM answer is empty or error, using match snippets fallback")
                     if matches:
                         snippets = [(m.get('content') or '').strip()[:300] for m in matches[:3] if (m.get('content') or '').strip()]
@@ -1941,6 +2170,8 @@ def upload_document(current_user):
         
         file_bytes = file.read()
         storage_filename = _make_user_scoped_filename(file.filename, current_user)
+        if not storage_filename:
+            return jsonify({'error': 'Tên tệp không hợp lệ'}), 400
         
         # Check plan limits for Free tier
         with _get_billing_lock():
@@ -2019,19 +2250,21 @@ def upload_document(current_user):
 def delete_document(current_user, doc_id):
     """Delete document and rebuild index"""
     try:
-        # Decode filename safely
+        # Decode filename safely and keep every operation inside datahoc.
         import urllib.parse
         filename = urllib.parse.unquote(doc_id)
-        
-        # Delete file from datahoc folder
-        datahoc_path = os.path.join(os.path.dirname(__file__), 'data', 'datahoc')
-        file_path = os.path.join(datahoc_path, filename)
-        
-        if not os.path.exists(file_path):
-            return jsonify({'error': 'File not found'}), 404
+        if not is_safe_document_name(filename):
+            return jsonify({'error': 'Tên tệp không hợp lệ'}), 400
+
+        datahoc_dir = (Path(os.path.dirname(os.path.abspath(__file__))) / 'data' / 'datahoc').resolve()
+        file_path = (datahoc_dir / filename).resolve()
+        if file_path.parent != datahoc_dir:
+            return jsonify({'error': 'Tên tệp không hợp lệ'}), 400
         if not _is_document_owned_by_user(filename, current_user):
             return jsonify({'error': 'Bạn không có quyền xóa tệp này.'}), 403
-        
+        if not file_path.is_file():
+            return jsonify({'error': 'File not found'}), 404
+
         # Delete the file
         os.remove(file_path)
         _remove_document_owner(filename)
@@ -2080,14 +2313,30 @@ def delete_document(current_user, doc_id):
 # Vector Index Management
 # ============================================================================
 
+@app.route('/api/vector/status', methods=['GET'])
+@token_required
+def vector_status(current_user):
+    from xiaozhi_lookup_backend import chroma_manager, LIGHT_MODE
+    stats = chroma_manager.get_stats()
+    available = not LIGHT_MODE or bool(os.getenv('FREELLMAPI_KEY', '').strip())
+    return jsonify({**stats, 'backend': stats.get('backend', 'chroma') if available else 'none',
+                    'rag_available': available,
+                    'rag_mode': os.getenv('RAG_MODE', 'true').lower() == 'true'}), 200
+
 @app.route('/api/vector/rebuild', methods=['POST'])
 @token_required
 def rebuild_index(current_user):
     """Rebuild vector index"""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền rebuild chỉ mục.'}), 403
     try:
         converted_files = _preprocess_existing_non_markdown_documents()
-        rebuild_vector_index()
+        success, message = rebuild_vector_index()
+        if not success:
+            return jsonify({'success': False, 'error': message,
+                            'message': message + '. Kiểm tra quota/Retry-After; giảm batch hoặc thử lại sau.'}), 500
         return jsonify({
+            'success': True,
             'message': 'Vector index rebuilt successfully',
             'preprocessed_files': converted_files,
         }), 200
@@ -2099,9 +2348,13 @@ def rebuild_index(current_user):
 @token_required
 def sync_vector(current_user):
     """Sync vector index with documents"""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền đồng bộ chỉ mục.'}), 403
     try:
-        ingest_markdown_directory()
-        return jsonify({'message': 'Vector index synced successfully'}), 200
+        success, message = rebuild_vector_index()
+        if not success:
+            return jsonify({'success': False, 'error': message}), 500
+        return jsonify({'success': True, 'message': message}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -2228,6 +2481,8 @@ def _build_dashboard_chart_data(usage_logs: list, documents: list) -> dict:
 @token_required
 def get_dashboard(current_user):
     """Get dashboard statistics"""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền xem bảng điều khiển'}), 403
     try:
         stats = get_datahoc_stats()
         documents = get_datahoc_documents()
@@ -2299,6 +2554,8 @@ def get_dashboard(current_user):
 @token_required
 def get_logs(current_user):
     """Get system logs"""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền xem log'}), 403
     try:
         # TODO: Implement logging system
         logs = []
@@ -2532,87 +2789,86 @@ def get_model_config(current_user):
         return jsonify(safe_config), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/settings/model', methods=['POST'])
 @token_required
 def save_model_config(current_user):
-    """Save user's model configuration using FreeLLMAPI model"""
-    data = request.get_json()
-    model = data.get('model', '').strip()
-    api_key = data.get('api_key', '').strip()
-    
+    """Save a per-user model preference; only admins change the global default.
+
+    API keys are never accepted through this HTTP endpoint. Configure the
+    unified FreeLLMAPI key in the server's .env file only.
+    """
+    data = request.get_json() or {}
+    model = str(data.get('model', '')).strip()
+    api_key = str(data.get('api_key', '') or '').strip()
+
     if not model:
         return jsonify({'error': 'Model is required'}), 400
-    
-    try:
-        model_lower = model.lower()
-        is_gemini_model = 'gemini' in model_lower or model_lower.startswith('google/')
-        llm_primary = 'gemini' if is_gemini_model else 'freellmapi'
-        gemini_model = model.split('/', 1)[1] if model.startswith('google/') else model
+    if not is_valid_model_id(model):
+        return jsonify({'error': 'Mã model không hợp lệ.'}), 400
+    if api_key:
+        return jsonify({
+            'error': 'API_KEY_NOT_ACCEPTED',
+            'message': 'Không ghi khóa API qua HTTP. Hãy cấu hình FREELLMAPI_KEY trực tiếp trong tệp .env trên máy chủ.',
+        }), 400
 
-        # Update global config
-        config.FREELLMAPI_MODEL = model
-        os.environ['LLM_PRIMARY'] = llm_primary
-        if api_key:
-            config.FREELLMAPI_KEY = api_key
-            os.environ['FREELLMAPI_KEY'] = api_key
-            
-        os.environ['FREELLMAPI_MODEL'] = model
-        if is_gemini_model:
-            os.environ['GEMINI_MODEL'] = gemini_model
-        
-        # Save configuration to user session
+    try:
+        is_admin = _is_admin(current_user)
         USER_MODEL_CONFIGS[current_user] = {
             'model': model,
-            'api_key': api_key or config.FREELLMAPI_KEY,
-            'provider': llm_primary
+            'provider': 'freellmapi',
         }
-        
-        # Persist to parent .env file
-        env_path = Path(os.path.dirname(os.path.abspath(__file__))) / '.env'
-        if env_path.exists():
-            content = env_path.read_text(encoding='utf-8')
-            new_lines = []
-            replaced_model = False
-            replaced_key = False
-            replaced_primary = False
-            replaced_gemini_model = False
-            for line in content.splitlines():
-                if line.startswith('FREELLMAPI_MODEL='):
-                    new_lines.append(f'FREELLMAPI_MODEL={model}')
-                    replaced_model = True
-                elif line.startswith('FREELLMAPI_KEY=') and api_key:
-                    new_lines.append(f'FREELLMAPI_KEY={api_key}')
-                    replaced_key = True
-                elif line.startswith('LLM_PRIMARY='):
-                    new_lines.append(f'LLM_PRIMARY={llm_primary}')
-                    replaced_primary = True
-                elif line.startswith('GEMINI_MODEL=') and is_gemini_model:
-                    new_lines.append(f'GEMINI_MODEL={gemini_model}')
-                    replaced_gemini_model = True
-                else:
-                    new_lines.append(line)
-            if not replaced_model:
-                new_lines.append(f'FREELLMAPI_MODEL={model}')
-            if not replaced_key and api_key:
-                new_lines.append(f'FREELLMAPI_KEY={api_key}')
-            if not replaced_primary:
-                new_lines.append(f'LLM_PRIMARY={llm_primary}')
-            if is_gemini_model and not replaced_gemini_model:
-                new_lines.append(f'GEMINI_MODEL={gemini_model}')
-            env_path.write_text('\n'.join(new_lines) + '\n', encoding='utf-8')
-            logger.info("Successfully persisted FreeLLMAPI model selection to .env")
-        
+
+        if is_admin:
+            # FreeLLMAPI always owns provider/model failover, including Gemini
+            # models exposed through its unified API.
+            llm_primary = 'freellmapi'
+            config.FREELLMAPI_MODEL = model
+            os.environ['FREELLMAPI_MODEL'] = model
+            os.environ['LLM_PRIMARY'] = llm_primary
+            _persist_env_value('FREELLMAPI_MODEL', model)
+            _persist_env_value('LLM_PRIMARY', llm_primary)
+            logger.info(f"Admin selected global FreeLLMAPI model: {model}")
+
         return jsonify({
             'message': f'Cấu hình mô hình {model} thành công!',
             'model': model,
-            'provider': llm_primary
+            'provider': 'freellmapi',
+            'scope': 'global' if is_admin else 'user',
         }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+def _persist_env_value(key: str, value: str):
+    """Atomically update one validated, non-secret key in the project .env."""
+    if not re.fullmatch(r'[A-Z][A-Z0-9_]*', key):
+        raise ValueError('Invalid env key')
+    if any(ch in str(value) for ch in ('\r', '\n', '\x00')):
+        raise ValueError('Invalid env value')
+    env_path = BASE_DIR / '.env'
+    if not env_path.exists():
+        return
+    content = env_path.read_text(encoding='utf-8')
+    lines = content.splitlines()
+    replaced = False
+    new_lines = []
+    for line in lines:
+        if line.startswith(f'{key}='):
+            new_lines.append(f'{key}={value}')
+            replaced = True
+        else:
+            new_lines.append(line)
+    if not replaced:
+        new_lines.append(f'{key}={value}')
+    tmp_path = env_path.with_name('.env.tmp')
+    tmp_path.write_text('\n'.join(new_lines) + '\n', encoding='utf-8')
+    try:
+        tmp_path.chmod(0o600)
+    except OSError:
+        pass
+    os.replace(tmp_path, env_path)
 
 
 # ============================================================================
@@ -2688,6 +2944,8 @@ def get_rag_mode(current_user):
 @token_required
 def save_rag_mode(current_user):
     """Save RAG mode"""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền đổi chế độ RAG toàn hệ thống.'}), 403
     data = request.get_json() or {}
     rag_mode = _parse_bool(data.get('rag_mode'), default=True)
     try:
@@ -2720,6 +2978,8 @@ def get_tts_voice(current_user):
 @token_required
 def save_tts_voice(current_user):
     """Save selected TTS voice to the ESP voice server custom config."""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền đổi giọng TTS toàn hệ thống.'}), 403
     data = request.get_json() or {}
     voice = (data.get('voice') or '').strip()
     provider = (data.get('provider') or '').strip()
@@ -2824,6 +3084,8 @@ def _attach_device_configs(devices):
 @app.route('/api/devices/config/<path:device_id>', methods=['GET'])
 @token_required
 def get_device_config_endpoint(current_user, device_id):
+    if not is_valid_device_id(device_id):
+        return jsonify({'error': 'device_id không hợp lệ'}), 400
     return jsonify({
         'device_id': device_id,
         'config': get_device_config(device_id),
@@ -2834,6 +3096,10 @@ def get_device_config_endpoint(current_user, device_id):
 @app.route('/api/devices/config/<path:device_id>', methods=['POST'])
 @token_required
 def save_device_config_endpoint(current_user, device_id):
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền sửa cấu hình thiết bị.'}), 403
+    if not is_valid_device_id(device_id):
+        return jsonify({'error': 'device_id không hợp lệ'}), 400
     data = request.get_json() or {}
     config_data = data.get('config') if isinstance(data.get('config'), dict) else data
     tts_voice = (config_data.get('tts_voice') or '').strip()
@@ -2870,17 +3136,27 @@ def get_server_local_ip():
         return "127.0.0.1"
 
 @app.route('/api/devices/register', methods=['POST'])
-def register_device():
-    """API for ESP32 to ping/register itself with its IP address"""
+@token_required
+def register_device(current_user):
+    """Admin-only device provisioning endpoint (never expose device inventory publicly)."""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền đăng ký thiết bị.'}), 403
     try:
+        import ipaddress
         data = request.get_json() or {}
-        device_id = data.get('device_id', '').strip()
-        ip_address = data.get('ip_address', '').strip()
-        device_type = data.get('device_type', 'ESP32 Speaker').strip()
-        firmware_version = data.get('firmware_version', '1.0.0').strip()
+        device_id = str(data.get('device_id', '')).strip()
+        ip_address = str(data.get('ip_address', '')).strip()
+        device_type = str(data.get('device_type', 'ESP32 Speaker')).strip()[:64]
+        firmware_version = str(data.get('firmware_version', '1.0.0')).strip()[:32]
 
         if not device_id or not ip_address:
             return jsonify({'error': 'device_id and ip_address are required'}), 400
+        if not is_valid_device_id(device_id):
+            return jsonify({'error': 'device_id không hợp lệ'}), 400
+        try:
+            ipaddress.ip_address(ip_address)
+        except ValueError:
+            return jsonify({'error': 'ip_address không hợp lệ'}), 400
 
         # Update or add device status
         ESP32_DEVICES[device_id] = {
@@ -2898,8 +3174,11 @@ def register_device():
         return jsonify({'error': str(e)}), 500
 
 @app.route('/api/hardware/status', methods=['GET'])
-def get_hardware_status():
-    """Endpoint for frontend Next.js to fetch discovered devices by proxying to the local WebSocket status server (port 8003)"""
+@token_required
+def get_hardware_status(current_user):
+    """Admin-only endpoint to fetch discovered device status."""
+    if not _is_admin(current_user):
+        return jsonify({'error': 'Chỉ Quản trị viên mới có quyền xem trạng thái thiết bị.'}), 403
     try:
         import requests
         
@@ -2969,14 +3248,20 @@ _BANNED_IPS = {}
 
 
 def _get_client_ip():
-    forwarded = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-    return forwarded or request.remote_addr or 'unknown'
+    # Only a loopback/configured proxy may supply client IP headers. Cloudflare
+    # overwrites CF-Connecting-IP at its edge; cloudflared connects from localhost.
+    return resolve_client_ip(
+        request.remote_addr,
+        request.headers.get('X-Forwarded-For'),
+        direct_client_ip=request.headers.get('CF-Connecting-IP'),
+    )
 
 
 @app.before_request
 def security_guard():
     ip = _get_client_ip()
     now = time.time()
+    _prune_rate_limits(now)
 
     # Check if IP is temporarily banned for repeated exploit probes
     ban_until = _BANNED_IPS.get(ip)
@@ -3014,12 +3299,20 @@ def add_security_headers(response):
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['Permissions-Policy'] = 'geolocation=(), camera=(), microphone=(self)'
+    response.headers.setdefault('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+    if (request.path or '').startswith('/api/'):
+        response.headers.setdefault('Cache-Control', 'no-store')
     return response
 
 
 @app.errorhandler(404)
 def not_found(error):
     return jsonify({'error': 'Endpoint not found'}), 404
+
+
+@app.errorhandler(413)
+def request_too_large(error):
+    return jsonify({'error': 'PAYLOAD_TOO_LARGE', 'message': 'Tệp tải lên vượt quá giới hạn cho phép.'}), 413
 
 
 @app.errorhandler(500)

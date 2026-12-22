@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from array import array
 import hashlib
 import json
 import os
@@ -10,14 +13,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from xml.etree import ElementTree as ET
 
-import chromadb
-import numpy as np
 from functools import lru_cache
-from langchain_community.document_loaders import PyMuPDFLoader
-from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sentence_transformers import CrossEncoder, SentenceTransformer
-from streamlit.runtime.uploaded_file_manager import UploadedFile
+from light_rag import Document, RecursiveCharacterTextSplitter
+from dotenv import load_dotenv
+
+load_dotenv()
+
+LIGHT_MODE = os.getenv("VECTOR_BACKEND", "auto").lower() != "chroma"
+if not LIGHT_MODE:
+    import chromadb
+    import numpy as np
+    from sentence_transformers import CrossEncoder, SentenceTransformer
+UploadedFile = Any
 
 from xiaozhi_backend import config, get_search_history_for_user, logger
 
@@ -699,6 +706,58 @@ def get_datahoc_documents() -> List[dict]:
     return docs
 
 
+def _is_heading_only_content(content: str) -> bool:
+    """Return True when a section has no body text, only Markdown headings/rules."""
+    lines = [line.strip() for line in str(content or "").splitlines() if line.strip()]
+    if not lines:
+        return True
+    return all(
+        re.match(r"^#{1,6}\s+", line) or re.match(r"^[-*_]{3,}$", line)
+        for line in lines
+    )
+
+
+def _merge_heading_only_sections(sections: List[dict]) -> List[dict]:
+    """Attach heading-only sections to the next section with real body text.
+
+    Splitting at every heading level used to create a parent containing only
+    ``# Title``. Such a parent could outrank the sections holding the facts,
+    and the LLM received no actual content. Keeping the heading chain on the
+    next real section preserves hierarchy without producing empty parents.
+    """
+    merged: List[dict] = []
+    pending_lines: List[str] = []
+    pending_title = ""
+
+    for section in sections:
+        title = str(section.get("title", "")).strip()
+        content = str(section.get("content", "")).strip()
+        if not content:
+            continue
+        if _is_heading_only_content(content):
+            pending_lines.append(content)
+            if not pending_title and title:
+                pending_title = title
+            continue
+
+        if pending_lines:
+            content = "\n\n".join([*pending_lines, content])
+            if pending_title:
+                title = pending_title
+            pending_lines = []
+            pending_title = ""
+        merged.append({"title": title, "content": content})
+
+    if pending_lines:
+        trailing = "\n\n".join(pending_lines)
+        if merged:
+            merged[-1]["content"] = f"{merged[-1]['content']}\n\n{trailing}"
+        else:
+            merged.append({"title": pending_title, "content": trailing})
+
+    return merged
+
+
 def split_markdown_sections(text: str, fallback_title: str) -> List[dict]:
     sections = []
     current_title = fallback_title
@@ -720,7 +779,7 @@ def split_markdown_sections(text: str, fallback_title: str) -> List[dict]:
         if content:
             sections.append({"title": current_title, "content": content})
 
-    return sections
+    return _merge_heading_only_sections(sections)
 
 
 def get_datahoc_file_signatures() -> Tuple[Tuple[str, int, int], ...]:
@@ -793,6 +852,13 @@ def mark_vector_index_stale():
 
 def split_markdown_parent_child(text: str, file_path: Path) -> Tuple[List[dict], List[Document]]:
     raw_sections = split_markdown_sections(text, file_path.stem)
+    # Keep short documents together: a heading-only parent can otherwise win
+    # retrieval while hiding all facts in its sibling sections from the LLM.
+    if text.strip() and len(text) <= 2000:
+        raw_sections = [{
+            "title": raw_sections[0]["title"] if raw_sections else file_path.stem,
+            "content": text.strip(),
+        }]
     if not raw_sections or (len(raw_sections) == 1 and len(text) > 4000):
         # Nếu không chia được theo tiêu đề markdown hoặc chỉ có 1 chunk duy nhất nhưng file quá lớn,
         # tiến hành chia nhỏ tự động bằng RecursiveCharacterTextSplitter
@@ -879,7 +945,7 @@ def split_markdown_parent_child(text: str, file_path: Path) -> Tuple[List[dict],
     return lexical_entries, vector_documents
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=2)
 def build_cached_datahoc_index(file_signatures: Tuple[Tuple[str, int, int], ...]) -> dict:
     sections: List[dict] = []
     documents: List[dict] = []
@@ -1215,12 +1281,17 @@ def search_datahoc(
             or normalize_search_text(sec.get("file_stem", "")) in allowed_source_set
         ]
 
+    def matches_dataset(source):
+        # Match the filename classification used by the documents UI.
+        name = str(source).lower()
+        category = next((key for key in ("chinh_tri", "quan_su", "hau_can", "ky_thuat") if key in name), "other")
+        return not dataset or category == dataset
+
     # Filter indexed sections by dataset if specified
     if dataset:
-        dataset_clean = normalize_search_text(dataset)
         filtered_sections = [
             sec for sec in indexed_sections 
-            if dataset_clean in sec["normalized_source"] or dataset_clean in sec["normalized_file_stem"]
+            if matches_dataset(sec.get("source", sec.get("file_stem", "")))
         ]
     else:
         filtered_sections = indexed_sections
@@ -1236,8 +1307,9 @@ def search_datahoc(
     positive_lexical = [c for c in lexical_candidates if c["lexical_score"] > 0]
     positive_lexical.sort(key=lambda x: -x["lexical_score"])
     
-    # Map child_id to lexical rank
+    # Map child_id to lexical rank and score once (O(1) lookup during RRF).
     lexical_ranks = {item["id"]: idx + 1 for idx, item in enumerate(positive_lexical)}
+    lexical_scores = {item["id"]: item["lexical_score"] for item in positive_lexical}
 
     # 2. Query Vector Store for Child Chunks and rank them
     run_semantic = should_run_semantic_retrieval(
@@ -1274,9 +1346,7 @@ def search_datahoc(
 
                 # If dataset filter is active, only include matching child chunks
                 if dataset:
-                    dataset_clean = normalize_search_text(dataset)
-                    source_name = normalize_search_text(meta.get("source", ""))
-                    if dataset_clean not in source_name:
+                    if not matches_dataset(meta.get("source", "")):
                         continue
                         
                 dist = float(distances[idx]) if idx < len(distances) and distances[idx] is not None else 1.0
@@ -1311,7 +1381,7 @@ def search_datahoc(
             "child_id": child_id,
             "lexical_rank": lex_rank or 9999,
             "vector_rank": vec_rank or 9999,
-            "lexical_score": next((c["lexical_score"] for c in positive_lexical if c["id"] == child_id), 0.0),
+            "lexical_score": lexical_scores.get(child_id, 0.0),
             "vector_similarity": vector_similarities.get(child_id, 0.0),
             "rrf_score": rrf_score,
             "section": section
@@ -1496,6 +1566,8 @@ class ModelManager:
         return True, "Tất cả models đã sẵn sàng"
 
     def initialize_cross_encoder_async(self):
+        if LIGHT_MODE:
+            return
         if self._cross_encoder_ready or self._cross_encoder_loading:
             return
 
@@ -1538,6 +1610,8 @@ model_manager = ModelManager()
 
 
 def ensure_models_ready() -> Tuple[bool, str]:
+    if LIGHT_MODE:
+        return True, "FreeLLMAPI embeddings + SQLite"
     if model_manager.is_ready:
         return True, "Models đã sẵn sàng"
     return model_manager.initialize(fast_mode=True)
@@ -1658,6 +1732,10 @@ class ChromaDBManager:
 
 chroma_manager = ChromaDBManager()
 
+if LIGHT_MODE:
+    from light_rag import SQLiteManager, online_embeddings
+    chroma_manager = SQLiteManager(config)
+
 
 def validate_uploaded_file(uploaded_file: UploadedFile) -> Tuple[bool, str]:
     file_size_mb = uploaded_file.size / (1024 * 1024)
@@ -1668,6 +1746,10 @@ def validate_uploaded_file(uploaded_file: UploadedFile) -> Tuple[bool, str]:
 
 
 def extract_text_from_pdf(pdf_path: str) -> str:
+    if LIGHT_MODE:
+        from pypdf import PdfReader
+        return "\n\n".join(page.extract_text() or "" for page in PdfReader(pdf_path).pages)
+    from langchain_community.document_loaders import PyMuPDFLoader
     """
     Extracts text from PDF. Tries LlamaParse if API key is configured,
     otherwise falls back to PyMuPDFLoader.
@@ -1967,7 +2049,7 @@ def ingest_markdown_directory(progress_callback=None, only_new: bool = False) ->
         else:
             clear_vector_sync_state()
         get_vector_ingested_paths_snapshot.cache_clear()
-        return success_files > 0, summary
+        return success_files == len(markdown_files) and not failed_files, summary
     except Exception as e:
         error_msg = f"Lỗi khi nạp thư mục Markdown: {str(e)}"
         logger.error(error_msg, exc_info=True)
@@ -1975,6 +2057,11 @@ def ingest_markdown_directory(progress_callback=None, only_new: bool = False) ->
 
 
 def rebuild_vector_index(progress_callback=None) -> Tuple[bool, str]:
+    if LIGHT_MODE:
+        return chroma_manager.rebuild(
+            lambda: ingest_markdown_directory(progress_callback=progress_callback),
+            empty=not get_datahoc_markdown_files(),
+        )
     reset_success, reset_message = chroma_manager.reset_collection()
     if not reset_success:
         return False, reset_message
@@ -1998,8 +2085,9 @@ def tokenize_vietnamese(texts: List[str]) -> List[str]:
         return texts
 
 
-@lru_cache(maxsize=1024)
-def create_embeddings(texts: Tuple[str, ...]) -> np.ndarray:
+def _embed_texts(texts: Tuple[str, ...]):
+    if LIGHT_MODE:
+        return online_embeddings(texts)
     ready, message = ensure_models_ready()
     if not ready:
         raise RuntimeError(message)
@@ -2016,6 +2104,28 @@ def create_embeddings(texts: Tuple[str, ...]) -> np.ndarray:
     embeddings = embeddings / norms
 
     return embeddings.astype(np.float32)
+
+
+@lru_cache(maxsize=64)
+def _cached_query_embeddings(texts, identity):
+    # Only frequent query vectors are cached. Keeping ~64 vectors (float32
+    # arrays, ~12 KB each at 3072 dims) bounds RAM on Termux; ingested chunk
+    # embeddings are never cached because the index already stores them.
+    embeddings = _embed_texts(texts)
+    if LIGHT_MODE:
+        return [array("f", vector) for vector in embeddings]
+    return embeddings
+
+
+def create_embeddings(texts: Tuple[str, ...], cache: bool = False):
+    identity = (os.getenv("FREELLMAPI_URL", "http://127.0.0.1:3001/v1"),
+                os.getenv("FREELLMAPI_EMBEDDING_MODEL", "gemini-embedding-001")) if LIGHT_MODE else ("local", config.EMBEDDING_MODEL_ID)
+    if cache:
+        return _cached_query_embeddings(texts, identity)
+    return _embed_texts(texts)
+
+
+create_embeddings.cache_clear = _cached_query_embeddings.cache_clear
 
 
 def add_to_vector_store(
@@ -2050,7 +2160,7 @@ def add_to_vector_store(
             documents=documents,
             metadatas=metadatas,
             ids=ids,
-            embeddings=embeddings.tolist(),
+            embeddings=embeddings if LIGHT_MODE else embeddings.tolist(),
         )
         get_vector_ingested_paths_snapshot.cache_clear()
 
@@ -2079,10 +2189,10 @@ def query_vector_store(query: str, n_results: int = None) -> Optional[dict]:
             n_results = config.N_RESULTS
 
         collection = chroma_manager.get_collection()
-        query_embedding = create_embeddings((query,))
+        query_embedding = create_embeddings((query,), cache=True)
 
         results = collection.query(
-            query_embeddings=[query_embedding[0].tolist()],
+            query_embeddings=[query_embedding[0] if LIGHT_MODE else query_embedding[0].tolist()],
             n_results=n_results,
             include=["documents", "metadatas", "distances"]
         )
@@ -2274,7 +2384,7 @@ def call_freellmapi_llm(
     freellmapi_model = model or os.getenv("FREELLMAPI_MODEL", "auto")
     gemini_temperature, gemini_max_tokens = resolve_generation_settings(response_mode)
     
-    url = f"{freellmapi_url}/chat/completions"
+    url = f"{freellmapi_url.rstrip('/')}/chat/completions"
     headers = {
         "Content-Type": "application/json",
     }
@@ -2305,7 +2415,7 @@ def call_freellmapi_llm(
     logger.info(f"🚀 Calling FreeLLMAPI at {url} using model: {freellmapi_model}")
     
     try:
-        response = requests.post(url, headers=headers, json=payload, stream=True, timeout=15)
+        response = requests.post(url, headers=headers, json=payload, stream=True, timeout=(5, 120))
         response.raise_for_status()
         
         for line in response.iter_lines():
@@ -2328,6 +2438,9 @@ def call_freellmapi_llm(
     except Exception as e:
         logger.error(f"❌ FreeLLMAPI error: {e}", exc_info=True)
         yield f"❌ Lỗi khi gọi FreeLLMAPI: {str(e)}"
+    finally:
+        if 'response' in locals():
+            response.close()
 
 
 def call_llm_with_fallback(
@@ -2345,6 +2458,18 @@ def call_llm_with_fallback(
     """
     from dotenv import load_dotenv
     load_dotenv(override=True)
+    # FreeLLMAPI owns provider/model failover. Never bypass it or cascade on
+    # authentication/transport errors, and do not replay a partly streamed answer.
+    if LIGHT_MODE or os.getenv("LLM_PRIMARY", "freellmapi").lower() == "freellmapi":
+        selected = model if model and model != "auto" else os.getenv("FREELLMAPI_MODEL", "auto")
+        if not os.getenv("FREELLMAPI_KEY", "").strip():
+            yield "❌ FreeLLMAPI: thiếu FREELLMAPI_KEY để xác thực."
+            return
+        yield from call_freellmapi_llm(
+            context, query, detailed_mode, exhaustive_mode, model=selected,
+            conversation_history=conversation_history, response_mode=response_mode,
+        )
+        return
     gemini_api_key = os.getenv("GEMINI_API_KEY", "")
     llm_primary = os.getenv("LLM_PRIMARY", "gemini").strip().lower()
     requested_model = (model or "").strip()
@@ -2594,7 +2719,10 @@ def save_uploaded_pdf_as_markdown(uploaded_file: UploadedFile) -> Tuple[Optional
 
 
 def save_markdown_text_content(file_name: str, content: str) -> Tuple[bool, str]:
-    file_path = Path(config.MARKDOWN_SOURCE_DIR).resolve() / file_name
+    base_dir = Path(config.MARKDOWN_SOURCE_DIR).resolve()
+    file_path = (base_dir / str(file_name)).resolve()
+    if file_path.parent != base_dir:
+        return False, "Tên tệp không hợp lệ."
     try:
         file_path.write_text(content, encoding="utf-8")
         mark_vector_index_stale()
@@ -2605,8 +2733,11 @@ def save_markdown_text_content(file_name: str, content: str) -> Tuple[bool, str]
 
 
 def delete_markdown_document(file_name: str) -> Tuple[bool, str]:
-    file_path = Path(config.MARKDOWN_SOURCE_DIR).resolve() / file_name
-    if not file_path.exists():
+    base_dir = Path(config.MARKDOWN_SOURCE_DIR).resolve()
+    file_path = (base_dir / str(file_name)).resolve()
+    if file_path.parent != base_dir:
+        return False, "Tên tệp không hợp lệ."
+    if not file_path.is_file():
         return False, "File không tồn tại."
     try:
         file_path.unlink()

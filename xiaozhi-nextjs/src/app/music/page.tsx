@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from "react";
 import AppShell from "@/components/AppShell";
-import axios from "axios";
 import { AudioLines, Pause, Play, Search, Music2, Volume2 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -22,22 +21,14 @@ export default function MusicPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  // Helper lấy URL động của máy chủ âm thanh (cổng 5002) dựa trên IP của API chính (cổng 5000)
-  const getAudioServerUrl = () => {
-    // Trích xuất baseURL từ cấu hình Axios của lớp api
-    const apiBase = api['client'].defaults.baseURL || 'http://localhost:5000';
-    return apiBase.replace(':5000', ':5002');
-  };
-
   useEffect(() => {
     loadAudioFiles();
   }, []);
 
   const loadAudioFiles = async () => {
     try {
-      const audioServer = getAudioServerUrl();
-      const response = await axios.get(`${audioServer}/api/audio/list`);
-      setAudioFiles(response.data.files);
+      const response = await api.getAudioFiles();
+      setAudioFiles(response.files || []);
     } catch (error) {
       console.error("Error loading audio files:", error);
     }
@@ -91,8 +82,8 @@ export default function MusicPage() {
 
   useEffect(() => {
     if (currentTrack && audioRef.current) {
-      const audioServer = getAudioServerUrl();
-      audioRef.current.src = `${audioServer}${currentTrack.url}`;
+      // URL da duoc backend ky HMAC va gan domain API day du.
+      audioRef.current.src = currentTrack.url;
       audioRef.current.play();
       setIsPlaying(true);
     }

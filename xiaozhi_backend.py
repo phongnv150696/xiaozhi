@@ -91,6 +91,11 @@ class Config:
 
 
 config = Config()
+_root = Path(__file__).resolve().parent
+config.CHROMA_PATH = os.getenv("CHROMA_PATH", str(_root / "demo-rag-chroma"))
+config.VECTOR_SYNC_STATE_FILE = str(_root / "lookup_vector_sync_state.json")
+config.SEARCH_HISTORY_FILE = str(_root / "lookup_search_history.json")
+config.ADMIN_CONSOLE_DATA_FILE = str(_root / "admin_console_data.json")
 
 
 def _get_lookup_backend():

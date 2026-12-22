@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# [LEGACY - Ubuntu 24.04 VPS only, NOT for Termux/Android]
+# Không chạy file này trên Termux: không có sudo/systemd/ufw/fail2ban mặc định và
+# không cần root. Với Termux dùng TERMUX.md + deploy/termux/xiaozhi.sh.
+#
 # Hardening script for Ubuntu 24.04 VPS before deploying Xiaozhi to the Internet.
 # Run as root or with sudo: sudo bash deploy/harden_ubuntu.sh
 

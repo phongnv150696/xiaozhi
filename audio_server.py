@@ -1,11 +1,17 @@
 """
-Simple audio file server for Xiaozhi
-Serves audio files from audio_templates folder
+Legacy local audio file server for Xiaozhi.
+
+Production/Termux deployments serve audio through the authenticated,
+short-lived signed URLs in ``api_server.py`` (``/api/audio/list`` and
+``/api/audio/play/<file>``). Do not expose this server through a tunnel or
+port-forward; it is unauthenticated by design and only binds loopback.
 """
 from flask import Flask, send_file, jsonify
 from flask_cors import CORS
 import os
 from pathlib import Path
+
+from security_config import parse_bool
 
 app = Flask(__name__)
 
@@ -62,14 +68,14 @@ def play_audio(filename):
         if not safe_name or safe_name != filename or '..' in filename or '/' in filename or '\\' in filename:
             return jsonify({'error': 'Invalid filename'}), 400
 
-        file_path = (AUDIO_DIR / safe_name).resolve()
-        if not str(file_path).startswith(str(AUDIO_DIR)) or not file_path.is_file():
-            # Thử tìm trong thư mục datahoc
-            datahoc_path = (DATAHOC_DIR / safe_name).resolve()
-            if str(datahoc_path).startswith(str(DATAHOC_DIR)) and datahoc_path.is_file():
-                file_path = datahoc_path
-            else:
-                return jsonify({'error': 'File not found'}), 404
+        file_path = None
+        for base_dir in (AUDIO_DIR, DATAHOC_DIR):
+            candidate = (base_dir / safe_name).resolve()
+            if candidate.parent == base_dir and candidate.is_file():
+                file_path = candidate
+                break
+        if file_path is None:
+            return jsonify({'error': 'File not found'}), 404
         
         # Xác định mimetype phù hợp
         ext = file_path.suffix.lower()
@@ -88,8 +94,14 @@ def play_audio(filename):
 
 if __name__ == '__main__':
     host = os.getenv('AUDIO_HOST', '127.0.0.1').strip() or '127.0.0.1'
-    port = int(os.getenv('AUDIO_PORT', 5002))
-    print(f"🎵 Audio Server ({host}:{port})")
+    port = int(os.getenv('AUDIO_PORT', '5002'))
+    loopback = {'127.0.0.1', 'localhost', '::1'}
+    if host not in loopback and not parse_bool(os.getenv('ALLOW_INSECURE_LEGACY_AUDIO_SERVER'), False):
+        raise SystemExit(
+            "Legacy audio_server.py chỉ được bind 127.0.0.1. "
+            "Hãy dùng API chính (/api/audio/...) hoặc đặt ALLOW_INSECURE_LEGACY_AUDIO_SERVER=true nếu thực sự hiểu rủi ro."
+        )
+    print(f"🎵 Legacy Audio Server ({host}:{port}) - local development only")
     print(f"📁 Audio directory: {AUDIO_DIR}")
     print(f"📊 Found {len(list(AUDIO_DIR.glob('*.wav')))} audio files")
     app.run(host=host, port=port, debug=False)

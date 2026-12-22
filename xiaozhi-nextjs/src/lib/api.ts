@@ -334,6 +334,11 @@ class ApiClient {
     return response.data;
   }
 
+  async getAudioFiles() {
+    const response = await this.client.get('/api/audio/list');
+    return response.data;
+  }
+
   async saveTtsVoice(voice: string, provider?: string) {
     const response = await this.client.post('/api/settings/tts-voice', { voice, provider });
     return response.data;

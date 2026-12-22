@@ -32,6 +32,10 @@ Thumbs.db
 /demo-rag-chroma/
 /scratch/
 /tmp/
+/backups/
+xiaozhi-termux-private-*.zip
+/logs/
+/run/
 *.sqlite
 *.sqlite3
 *.sqlite3-*
@@ -40,6 +44,7 @@ Thumbs.db
 /admin_console_data.json
 /billing_state.json
 /document_owners.json
+/registered_devices.json
 /lookup_search_history.json
 /lookup_vector_sync_state.json
 

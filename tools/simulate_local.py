@@ -912,7 +912,7 @@ def run_scenario(args: argparse.Namespace) -> int:
         no_key_msg = str(no_key_body.get("message") or "")
         runner.check(
             "Thiếu key (401) báo lỗi xác thực rõ ràng, không thử lần lượt 7 model",
-            "FreeLLMAPI" in no_key_msg and "401" in no_key_msg and _no_key_elapsed < 15.0,
+            "FreeLLMAPI" in no_key_msg and "xác thực" in no_key_msg and _no_key_elapsed < 15.0,
             f"elapsed={_no_key_elapsed:.1f}s msg={no_key_msg[:120]}",
         )
         after_401_models = api("GET", base_url, "/api/settings/available-models", token=token, timeout=30)
@@ -994,7 +994,7 @@ def run_scenario(args: argparse.Namespace) -> int:
                 mismatch_status.get("embedding_family") == embedding_model and mismatch_status.get("total_chunks") == base_chunks,
                 f"status={mismatch_status}",
             )
-            mismatch_search = rag_search("phở")
+            mismatch_search = rag_search(derive_real_doc_queries(1)[0] if use_real_docs else "phở")
             mismatch_body = mismatch_search.json() if mismatch_search.status_code == 200 else {}
             runner.check(
                 "Search khi lệch family vẫn trả 200 (bỏ qua vector, dùng lexical)",
@@ -1003,8 +1003,8 @@ def run_scenario(args: argparse.Namespace) -> int:
             )
             emb_reqs = mock.requests_to("/v1/embeddings")
             runner.check(
-                "Có gọi embeddings với family mới rồi phát hiện lệch (không trộn vector)",
-                any((r["payload"].get("model") == "other-family") for r in emb_reqs),
+                "Lệch family được chặn trước khi gọi embeddings (không trộn vector)",
+                mismatch_status.get("requires_rebuild") is True and not emb_reqs,
                 f"embedding_calls={len(emb_reqs)}",
             )
             mismatch_rebuild = api("POST", base_url, "/api/vector/rebuild", token=token, timeout=900)
