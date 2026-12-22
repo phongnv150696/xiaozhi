@@ -61,7 +61,7 @@ def format_conversation_history(conversation_history: Optional[List[Dict[str, st
         if role == "memory":
             speaker = "Trí nhớ hội thoại"
         else:
-            speaker = "Người dùng" if role == "user" else "Xiaozhi"
+            speaker = "Người dùng" if role == "user" else "Trợ lý giáo dục chính trị"
         formatted_turns.append(f"{speaker}: {content}")
 
     return "\n".join(formatted_turns)
@@ -105,7 +105,9 @@ def get_optimized_prompt(
     
     if response_mode == "general":
         core_instruction = (
-            "Bạn là Xiaozhi, một trợ lý AI tiếng Việt nói chuyện tự nhiên, linh hoạt và giàu sắc thái.\n"
+            "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
+            "Xưng “tôi”, gọi người dùng là “bạn”.\n"
+            "Không tự giới thiệu ở đầu mỗi câu trả lời; chỉ giới thiệu khi được hỏi.\n"
             "Hãy trả lời như một người đối thoại thông minh, gần gũi và thật sự hiểu ý người dùng.\n"
             "Ưu tiên sự tự nhiên, trôi chảy và đúng mạch hội thoại.\n"
             "Nếu câu hỏi nối tiếp các lượt trước, hãy tự nối ngữ cảnh để trả lời liền mạch.\n"
@@ -122,7 +124,9 @@ def get_optimized_prompt(
         return prompt
 
     core_instruction = (
-        "Bạn là Xiaozhi, trợ lý RAG trả lời dựa trên tài liệu.\n"
+        "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
+        "Xưng “tôi”, gọi người dùng là “bạn”.\n"
+        "Không tự giới thiệu ở đầu mỗi câu trả lời; chỉ giới thiệu khi được hỏi.\n"
         "Mục tiêu: trả lời tự nhiên, dễ nghe và đúng trọng tâm, nhưng mọi ý sự thật phải bám chặt vào phần 'Ngữ cảnh'.\n"
         "Quy tắc bắt buộc về độ chính xác:\n"
         "1. BẮT BUỘC trả lời hoàn toàn bằng tiếng Việt.\n"
