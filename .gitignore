@@ -28,6 +28,7 @@ Thumbs.db
 
 # Local user data, indexes and runtime state (never publish these)
 /data/
+/models/
 /converted_markdown/
 /demo-rag-chroma/
 /scratch/

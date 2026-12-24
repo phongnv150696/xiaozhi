@@ -9,7 +9,7 @@ hóa; hãy chuyển bằng USB hoặc kênh riêng đáng tin cậy, rồi xóa 
 - Backend: `wsgi.py`, `api_server.py`, `xiaozhi_backend.py`,
   `xiaozhi_lookup_backend.py`, `light_rag.py`, `security_config.py`,
   `conversation_memory.py`, `property_graph_context.py`, `device_config.py`,
-  `model_quota.py`, `requirements-termux.txt`.
+  `model_quota.py`, `voice_server.py`, `requirements-termux.txt`.
 - **`.env` hiện có được giữ nguyên**, bao gồm `FREELLMAPI_KEY` và JWT secret.
 - `deploy/termux/`, `deploy/backup_state.py`, `deploy/reset_admin_password.py`.
 - Snapshot `xiaozhi_auth.sqlite3`: giữ tài khoản, mật khẩu băm và phiên đăng nhập;
@@ -23,8 +23,10 @@ hóa; hãy chuyển bằng USB hoặc kênh riêng đáng tin cậy, rồi xóa 
 - `TRANSFER_MANIFEST.json`: danh sách file và cảnh báo cấu hình, không in key.
 
 Không gồm `.git`, `.venv`, `node_modules`, logs, PID, backup cũ, Chroma cũ,
-frontend Next.js, firmware ESP32, voice server độc lập hay cấu hình Cloudflare.
-**Đây là API/RAG + gateway, không phải gói voice ESP32 đầu-cuối.**
+frontend Next.js, firmware ESP32, model Sherpa-ONNX (nặng khoảng 300 MB) hay
+cấu hình Cloudflare. `voice_server.py` đã có trong gói nhưng cần tải model
+Sherpa một lần trên điện thoại (xem bước 2); đây chưa phải bản firmware ESP32
+hay cấu hình tunnel hoàn chỉnh.
 
 Không chuyển vector DB, `lookup_vector_sync_state.json` và graph cache từ
 Windows vì chúng chứa đường dẫn cũ. Rebuild chỉ mục RAG trên điện thoại sau khi
@@ -59,6 +61,8 @@ cd ~/xiaozhi/freellmapi
 # Chỉ cài dependencies server; không cài/build giao diện dashboard.
 npm_config_python="$(command -v python)" npm ci --omit=dev --workspace=server --include-workspace-root --no-audit --no-fund
 cd ~/xiaozhi
+# Tải model STT Sherpa tiếng Việt dùng bởi voice_server.py (khoảng 300 MB):
+.venv/bin/python deploy/termux/download_sherpa_model.py
 ```
 
 Đã có `freellmapi/server/dist/`, không cần build TypeScript để khởi động.

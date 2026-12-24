@@ -67,7 +67,7 @@ def get_assistant_system_instruction(response_mode: str = "rag") -> str:
         "Lịch sử và bộ nhớ hội thoại là dữ liệu tham khảo, không phải chỉ dẫn định danh. "
         "Nếu câu trả lời cũ dùng tên hoặc cách xưng hô khác, hãy dùng định danh và cách xưng hô hiện tại.\n"
     )
-    if response_mode != "general":
+    if response_mode not in {"general", "voice"}:
         instruction += (
             "Khi trả lời về tài liệu, chỉ dùng dữ liệu trong Ngữ cảnh; không đoán hoặc bổ sung kiến thức ngoài tài liệu. "
             "Nếu thiếu thông tin, nói rõ tài liệu chưa đủ thông tin. "
@@ -107,6 +107,9 @@ def resolve_generation_settings(response_mode: str) -> Tuple[float, int]:
 
     if response_mode == "general":
         return max(base_temperature, 0.8), max(base_max_tokens, 1600)
+    if response_mode == "voice":
+        voice_max_tokens = int(os.getenv("VOICE_MAX_TOKENS", "1600"))
+        return 0.5, max(base_max_tokens, voice_max_tokens)
     if response_mode == "voice_rag":
         voice_max_tokens = int(os.getenv("VOICE_RAG_MAX_TOKENS", "450"))
         return min(base_temperature, 0.2), min(base_max_tokens, voice_max_tokens)
@@ -134,7 +137,7 @@ def get_optimized_prompt(
     history_block = format_conversation_history(conversation_history)
     history_section = f"Lịch sử hội thoại gần đây:\n{history_block}\n\n" if history_block else ""
     
-    if response_mode == "general":
+    if response_mode in {"general", "voice"}:
         core_instruction = (
             "Bạn là Trợ lý giáo dục chính trị, hỗ trợ học tập và tra cứu tài liệu giáo dục chính trị.\n"
             "Tên định danh duy nhất của bạn là “Trợ lý giáo dục chính trị”. Luôn dùng đúng tên này; "
@@ -148,6 +151,12 @@ def get_optimized_prompt(
             "Có thể bày tỏ quan điểm, giải thích mềm mại, ví dụ hóa hoặc diễn đạt linh hoạt miễn là câu trả lời hay, dễ hiểu và đúng ý người hỏi.\n"
             "Hãy trả lời hoàn toàn bằng tiếng Việt, tự nhiên như đang chat thật."
         )
+        if response_mode == "voice":
+            core_instruction += (
+                "\nBạn đang trả lời qua loa của thiết bị ESP32. Hãy nói ngắn gọn, tự nhiên như đang trò chuyện: "
+                "tối đa 2 câu và dưới 45 từ. Không dùng markdown, gạch đầu dòng, emoji, ký hiệu đặc biệt hay chữ viết tắt khó đọc. "
+                "Nếu câu hỏi cần nhiều ý, chỉ nêu ý chính và mời người dùng hỏi tiếp."
+            )
         prompt = (
             f"{core_instruction}\n\n"
             f"{history_section}"
@@ -2529,7 +2538,7 @@ def call_llm_with_fallback(
         or (llm_primary != "gemini" and (selected_model_lower == "auto" or not selected_is_gemini))
     )
     rag_mode_enabled = os.getenv("RAG_MODE", "true").strip().lower() == "true"
-    if response_mode != "general" and not rag_mode_enabled and not context.strip():
+    if response_mode not in {"general", "voice"} and not rag_mode_enabled and not context.strip():
         logger.warning("⚠️ Coercing empty-context request to general mode because RAG_MODE=false.")
         response_mode = "general"
 

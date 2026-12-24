@@ -10,6 +10,11 @@ requests
 PyYAML
 networkx
 pypdf
+websockets>=15,<17
+opuslib
+# Optional local Vietnamese ASR selected in data/.config.yaml. The installer
+# attempts this separately: upstream ships Android wheels for Python 3.14
+# (Termux current python). Needs Termux package libopus for opuslib.
 
 # Optional extras:
 # pyvi                 # only for legacy local sentence-transformers embeddings

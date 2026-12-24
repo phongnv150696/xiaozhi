@@ -362,6 +362,10 @@ nohup python -m http.server 3000 --bind 127.0.0.1 --directory ~/xiaozhi/xiaozhi-
 tunnel: <TUNNEL_UUID>
 credentials-file: /data/data/com.termux/files/home/.cloudflared/<TUNNEL_UUID>.json
 ingress:
+  # ESP32 voice protocol. Cloudflare forwards WebSocket upgrades automatically.
+  - hostname: xiaozhi.example.com
+    path: ^/xiaozhi/v1/.*
+    service: http://127.0.0.1:8001
   - hostname: xiaozhi.example.com
     path: ^/api/.*
     service: http://127.0.0.1:5000
@@ -369,6 +373,32 @@ ingress:
     service: http://127.0.0.1:3000
   - service: http_status:404
 ```
+
+The Termux service manager starts the voice WebSocket on `127.0.0.1:8001`
+alongside the API and optional FreeLLMAPI gateway. The default ASR is the
+existing local `sherpa_provider` from `data/.config.yaml`; install the
+`sherpa-onnx` package and place `models/sherpa-onnx-zipformer-vi-2025-04-20`
+in the project before running `bash deploy/termux/xiaozhi.sh start`. On a new
+Termux install, fetch the model once with:
+
+```bash
+.venv/bin/python deploy/termux/download_sherpa_model.py
+```
+
+The model is ignored by Git. `VOICE_STT_URL` remains an optional
+OpenAI-compatible fallback when the local model is unavailable. Trên Termux,
+PyPI hiện phát hành wheel Android của `sherpa-onnx`
+(`android_24_arm64_v8a`, `android_24_armeabi_v7a`) cho Python 3.14 — đúng bản
+`python` hiện tại của Termux. Nếu `pip install sherpa-onnx` không tìm thấy bản
+phù hợp, chạy `pkg upgrade && pkg install -y python`, xoá `.venv` cũ
+(`rm -rf .venv`) rồi chạy lại `bash deploy/termux/install.sh`. `voice_server.py`
+tự tìm `libopus.so` trong `$PREFIX/lib` (gói `libopus`) nếu `opuslib` không tự
+tìm thấy thư viện trên Android.
+
+Để hạn chế người lạ gọi endpoint công khai, đặt `VOICE_WS_TOKEN` trong `.env`
+trùng với `CONFIG_LOCAL_SERVER_TOKEN` của firmware (firmware gửi header
+`Authorization: Bearer <token>`). Để trống thì voice server chấp nhận mọi kết
+nối như cấu hình cũ. Không đặt token TTS/LLM trong firmware.
 
 Các lệnh Cloudflare (làm một lần):
 
@@ -415,12 +445,45 @@ CORS_ALLOWED_ORIGINS=https://YOUR_PROJECT.vercel.app
 PUBLIC_API_BASE_URL=https://api.xiaozhi.example.com
 ```
 
-Tunnel `https://api.xiaozhi.example.com` → `http://127.0.0.1:5000`. Bảo vệ
+Tunnel `https://api.xiaozhi.example.com` → `http://127.0.0.1:5000`; thêm rule
+`path: ^/xiaozhi/v1/.*` → `http://127.0.0.1:8001` **trước** rule `/api/.*`
+trên cùng hostname API để firmware ESP32 kết nối được WebSocket. Bảo vệ
 hostname API bằng Cloudflare Access/WAF/rate limiting; lưu ý Access có thể yêu
 cầu trình duyệt hoàn tất đăng nhập/cookie cho hostname API trước khi gọi XHR —
 hãy kiểm thử luồng đăng nhập + gọi API thật trên trình duyệt. Nếu Access chặn
 XHR của frontend Vercel, chuyển sang phương án 8A hoặc dùng Service Token/WAF
 rule phù hợp; không tắt bảo vệ chỉ để hết lỗi CORS.
+
+### 8D. Cấu hình production hiện tại của Xiaozhi
+
+- Frontend Vercel: `https://xiaozhi-phongnguyenvan150696-2798s-projects.vercel.app`
+- API công khai: `https://api-xiaozhi.phongxiaozhi.online`
+- Firmware ESP32: `wss://api-xiaozhi.phongxiaozhi.online/xiaozhi/v1/`
+
+`~/.cloudflared/config.yml` trên điện thoại:
+
+```yaml
+tunnel: <TUNNEL_UUID>
+credentials-file: /data/data/com.termux/files/home/.cloudflared/<TUNNEL_UUID>.json
+ingress:
+  - hostname: api-xiaozhi.phongxiaozhi.online
+    path: ^/xiaozhi/v1/.*
+    service: http://127.0.0.1:8001
+  - hostname: api-xiaozhi.phongxiaozhi.online
+    path: ^/api/.*
+    service: http://127.0.0.1:5000
+  - service: http_status:404
+```
+
+Thêm DNS route một lần (nếu chưa có): `cloudflared tunnel route dns xiaozhi
+api-xiaozhi.phongxiaozhi.online`. Đặt trong `.env`: `CORS_ALLOWED_ORIGINS` bằng
+đúng origin Vercel ở trên, `PUBLIC_API_BASE_URL=https://api-xiaozhi.phongxiaozhi.online`,
+`CLOUDFLARED_ENABLED=true`. Sau đó chạy `bash deploy/termux/xiaozhi.sh restart`
+và kiểm tra `status`. `GET /api/health` phải trả 200; WebSocket `/xiaozhi/v1/`
+phải bắt tay được (duyệt HTTP thường có thể trả 404/426, không được là
+`trycloudflare.com`). Cloudflare Access cho hostname API không được chặn
+WebSocket của ESP32; nếu bật Access cho trình duyệt, dùng policy riêng cho path
+`/api/` hoặc Service Token phù hợp.
 
 ### 8C. Tunnel nhanh `trycloudflare.com` (chỉ thử nghiệm ngắn)
 

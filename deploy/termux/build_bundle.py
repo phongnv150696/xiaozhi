@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_FILES = (
-    "wsgi.py", "api_server.py", "xiaozhi_backend.py", "xiaozhi_lookup_backend.py",
+    "wsgi.py", "voice_server.py", "api_server.py", "xiaozhi_backend.py", "xiaozhi_lookup_backend.py",
     "light_rag.py", "security_config.py", "conversation_memory.py",
     "property_graph_context.py", "device_config.py", "model_quota.py",
     "requirements-termux.txt", ".env", ".env.example", ".gitignore",
@@ -135,6 +135,7 @@ def build_bundle(root: Path, output_dir: Path, include_gateway: bool = True, inc
                     "RAG index, sync state and graph cache omitted: rebuild on Android to replace Windows paths.",
                     "Stop source services for a coordinated snapshot of documents and all databases.",
                     "No Windows venv/node_modules, frontend, firmware or tunnel credentials included.",
+                    "Sherpa-ONNX ASR model is not bundled; run deploy/termux/download_sherpa_model.py on Termux.",
                 ],
                 "files": [{"path": p.relative_to(target).as_posix(), "bytes": p.stat().st_size} for p in files],
             }

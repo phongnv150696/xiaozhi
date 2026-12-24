@@ -4,7 +4,7 @@
 # Usage:
 #   bash deploy/termux/xiaozhi.sh start|stop|restart|status|ensure
 #   bash deploy/termux/xiaozhi.sh watch [seconds]
-#   bash deploy/termux/xiaozhi.sh logs [backend|gateway|boot|watch] [lines]
+#   bash deploy/termux/xiaozhi.sh logs [backend|gateway|voice|tunnel|boot|watch] [lines]
 #   bash deploy/termux/xiaozhi.sh backup [--keep 14] [--output-dir DIR]
 #   bash deploy/termux/xiaozhi.sh rotate
 #   bash deploy/termux/xiaozhi.sh check
@@ -105,6 +105,41 @@ gateway_health_url() {
   printf 'http://127.0.0.1:%s/api/ping' "$(env_value GATEWAY_PORT 3001)"
 }
 
+voice_port() {
+  printf '%s' "$(env_value VOICE_PORT 8001)"
+}
+
+start_tunnel() {
+  local enabled; enabled="$(env_value CLOUDFLARED_ENABLED false)"
+  [[ "$enabled" == "true" ]] || return 0
+  local pid_file="$RUN_DIR/cloudflared.pid" pid bin config name
+  pid="$(read_pid "$pid_file")"
+  if is_our_process "$pid" "cloudflared"; then
+    log "Cloudflare Tunnel đã chạy (pid $pid)"
+    return 0
+  fi
+  rm -f "$pid_file"
+  bin="$(env_value CLOUDFLARED_BIN cloudflared)"
+  config="$(env_value CLOUDFLARED_CONFIG "$HOME/.cloudflared/config.yml")"
+  config="${config/#\$HOME/$HOME}"
+  config="${config/#\~/$HOME}"
+  name="$(env_value CLOUDFLARED_TUNNEL_NAME xiaozhi)"
+  command -v "$bin" >/dev/null 2>&1 || die "Thiếu cloudflared. Cài cloudflared hoặc đặt CLOUDFLARED_BIN."
+  [[ -f "$config" ]] || die "Thiếu cấu hình Cloudflare Tunnel: $config"
+  rotate_log "$LOG_DIR/cloudflared.log"
+  nohup "$bin" --config "$config" tunnel run "$name" >> "$LOG_DIR/cloudflared.log" 2>&1 &
+  echo $! > "$pid_file"
+  pid="$(read_pid "$pid_file")"
+  sleep 1
+  if ! is_our_process "$pid" "cloudflared"; then
+    log "Cloudflare Tunnel không khởi động. Log cuối:"
+    tail -n 40 "$LOG_DIR/cloudflared.log" >&2 || true
+    rm -f "$pid_file"
+    return 1
+  fi
+  log "Cloudflare Tunnel đã chạy (pid $pid), tunnel $name"
+}
+
 rotate_force() {
   local file="$1"
   [[ -f "$file" && -s "$file" ]] || return 0
@@ -127,6 +162,8 @@ rotate_log() {
 rotate_logs_silent() {
   rotate_log "$LOG_DIR/backend.log"
   rotate_log "$LOG_DIR/gateway.log"
+  rotate_log "$LOG_DIR/voice.log"
+  rotate_log "$LOG_DIR/cloudflared.log"
   rotate_log "$LOG_DIR/boot.log"
   rotate_log "$LOG_DIR/watch.log"
 }
@@ -248,6 +285,41 @@ start_backend() {
   return 1
 }
 
+start_voice() {
+  local pid_file="$RUN_DIR/voice.pid" pid port
+  pid="$(read_pid "$pid_file")"
+  if is_our_process "$pid" "voice_server.py"; then
+    log "Voice WebSocket đã chạy (pid $pid)"
+    return 0
+  fi
+  rm -f "$pid_file"
+  [[ -x "$VENV_PY" ]] || die "Chưa có $VENV_PY. Chạy: bash deploy/termux/install.sh"
+  port="$(voice_port)"
+  rotate_log "$LOG_DIR/voice.log"
+  (
+    cd "$APP_DIR"
+    nohup "$VENV_PY" "$APP_DIR/voice_server.py" >> "$LOG_DIR/voice.log" 2>&1 &
+    echo $! > "$pid_file"
+  )
+  pid="$(read_pid "$pid_file")"
+  for _ in $(seq 1 20); do
+    if ! is_our_process "$pid" "voice_server.py"; then
+      log "Voice WebSocket thoát khi khởi động. Log cuối:"
+      tail -n 40 "$LOG_DIR/voice.log" >&2 || true
+      rm -f "$pid_file"
+      return 1
+    fi
+    if wait_tcp 127.0.0.1 "$port" 1; then
+      log "Voice WebSocket đã chạy (pid $pid) tại 127.0.0.1:$port"
+      return 0
+    fi
+    sleep 0.5
+  done
+  log "Voice WebSocket chưa mở cổng 127.0.0.1:$port. Log cuối:"
+  tail -n 40 "$LOG_DIR/voice.log" >&2 || true
+  return 1
+}
+
 stop_one() {
   local name="$1" pid_file="$2" needle="$3" pid i
   pid="$(read_pid "$pid_file")"
@@ -308,6 +380,29 @@ status_all() {
   else
     log "gateway: LOCAL DISABLED (FREELLMAPI_URL=$(env_value FREELLMAPI_URL ''))"
   fi
+  pid="$(read_pid "$RUN_DIR/voice.pid")"
+  if is_our_process "$pid" "voice_server.py"; then
+    if wait_tcp 127.0.0.1 "$(voice_port)" 1; then
+      log "voice: RUNNING (pid $pid) - 127.0.0.1:$(voice_port) OK"
+    else
+      log "voice: RUNNING (pid $pid) nhưng cổng không phản hồi"
+      rc=1
+    fi
+  else
+    log "voice: STOPPED"
+    rc=1
+  fi
+  if [[ "$(env_value CLOUDFLARED_ENABLED false)" == "true" ]]; then
+    pid="$(read_pid "$RUN_DIR/cloudflared.pid")"
+    if is_our_process "$pid" "cloudflared"; then
+      log "cloudflared: RUNNING (pid $pid)"
+    else
+      log "cloudflared: STOPPED"
+      rc=1
+    fi
+  else
+    log "cloudflared: DISABLED"
+  fi
   return "$rc"
 }
 
@@ -315,6 +410,8 @@ cmd_start() {
   rotate_logs_silent
   start_gateway
   start_backend
+  start_voice
+  start_tunnel
 }
 
 stop_watchdog() {
@@ -338,6 +435,8 @@ cmd_stop() {
   stop_watchdog
   stop_one "backend" "$RUN_DIR/backend.pid" "wsgi.py"
   stop_one "gateway" "$RUN_DIR/gateway.pid" "server/dist/index.js"
+  stop_one "voice" "$RUN_DIR/voice.pid" "voice_server.py"
+  stop_one "cloudflared" "$RUN_DIR/cloudflared.pid" "cloudflared"
   release_wake_lock
 }
 
@@ -380,6 +479,22 @@ cmd_ensure() {
       return 1
     fi
   fi
+  pid="$(read_pid "$RUN_DIR/voice.pid")"
+  if ! is_our_process "$pid" "voice_server.py"; then
+    start_voice
+    return $?
+  fi
+  if ! wait_tcp 127.0.0.1 "$(voice_port)" 1; then
+    log "Voice WebSocket còn tiến trình nhưng cổng không phản hồi; không tự kill để tránh vòng lặp. Xem logs."
+    return 1
+  fi
+  if [[ "$(env_value CLOUDFLARED_ENABLED false)" == "true" ]]; then
+    pid="$(read_pid "$RUN_DIR/cloudflared.pid")"
+    if ! is_our_process "$pid" "cloudflared"; then
+      start_tunnel
+      return $?
+    fi
+  fi
   return 0
 }
 
@@ -412,9 +527,11 @@ cmd_logs() {
   case "$target" in
     backend) file="$LOG_DIR/backend.log" ;;
     gateway) file="$LOG_DIR/gateway.log" ;;
+    voice) file="$LOG_DIR/voice.log" ;;
+    tunnel|cloudflared) file="$LOG_DIR/cloudflared.log" ;;
     boot) file="$LOG_DIR/boot.log" ;;
     watch) file="$LOG_DIR/watch.log" ;;
-    *) die "logs chỉ nhận: backend | gateway | boot | watch" ;;
+    *) die "logs chỉ nhận: backend | gateway | voice | tunnel | boot | watch" ;;
   esac
   [[ -f "$file" ]] || die "Chưa có log: $file"
   tail -n "$lines" "$file"
@@ -438,13 +555,13 @@ cmd_check() {
 usage() {
   cat <<'EOF'
 Xiaozhi service manager (Termux)
-  bash deploy/termux/xiaozhi.sh start       # bật FreeLLMAPI local (nếu bật) + API
+  bash deploy/termux/xiaozhi.sh start       # bật FreeLLMAPI local (nếu bật) + API + voice WebSocket
   bash deploy/termux/xiaozhi.sh stop
   bash deploy/termux/xiaozhi.sh restart
   bash deploy/termux/xiaozhi.sh status
   bash deploy/termux/xiaozhi.sh ensure      # cron: chỉ start nếu đang dừng
   bash deploy/termux/xiaozhi.sh watch [giây] # watchdog: ensure + xoay log định kỳ (mặc định 60s)
-  bash deploy/termux/xiaozhi.sh logs [backend|gateway|boot|watch] [lines]
+  bash deploy/termux/xiaozhi.sh logs [backend|gateway|voice|tunnel|boot|watch] [lines]
   bash deploy/termux/xiaozhi.sh backup [--keep 14] [--output-dir DIR]
   bash deploy/termux/xiaozhi.sh rotate
   bash deploy/termux/xiaozhi.sh check

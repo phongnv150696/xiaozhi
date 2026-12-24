@@ -102,10 +102,36 @@ FREELMAPI_LOCAL_ENABLED={'true' if local_gateway else 'false'}
 
 # Audio: backend ký URL HMAC ngắn hạn (không mở cổng 5002 ra Internet)
 AUDIO_URL_TTL_SECONDS=3600
+
+# ESP32 Xiaozhi WebSocket voice service (loopback only)
+VOICE_HOST=127.0.0.1
+VOICE_PORT=8001
+VOICE_WS_TOKEN=
+VOICE_STT_URL=
+VOICE_STT_TOKEN=
+VOICE_STT_MODEL=whisper-1
+VOICE_STT_TIMEOUT=90
+VOICE_MAX_UTTERANCE_SECONDS=30
+VOICE_ASR_THREADS=2
+VOICE_ASR_DECODING_METHOD=greedy_search
+VOICE_TTS_PROVIDER=viettel
+VOICE_TTS_MAX_CHARS=250
+VOICE_MAX_TOKENS=1600
+VOICE_LOG_LEVEL=INFO
+
+# Named Cloudflare Tunnel (enable after ~/.cloudflared/config.yml is ready)
+CLOUDFLARED_ENABLED=false
+CLOUDFLARED_BIN=cloudflared
+CLOUDFLARED_CONFIG=$HOME/.cloudflared/config.yml
+CLOUDFLARED_TUNNEL_NAME=xiaozhi
 """
 
 
 def main(argv=None) -> int:
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", default=str(ROOT / ".env"), help="Đường dẫn file .env cần tạo")
     parser.add_argument(

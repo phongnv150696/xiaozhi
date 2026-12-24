@@ -47,7 +47,7 @@ class AssistantPersonaTests(unittest.TestCase):
         self.functions = load_prompt_functions()
 
     def test_persona_in_general_rag_and_voice_prompts(self):
-        for mode in ("general", "rag", "voice_rag"):
+        for mode in ("general", "rag", "voice", "voice_rag"):
             for model in ("auto", "gemini", "groq", "nvidia", "mistral"):
                 with self.subTest(mode=mode, model=model):
                     prompt = self.functions["get_optimized_prompt"](
@@ -56,6 +56,17 @@ class AssistantPersonaTests(unittest.TestCase):
                     )
                     self.assertTrue(prompt.startswith(PERSONA))
                     self.assertNotIn("Xiaozhi", prompt)
+
+    def test_voice_prompt_requests_short_spoken_answer(self):
+        prompt = self.functions["get_optimized_prompt"](
+            "auto", "", "Hãy giải thích một khái niệm dài.", False, False,
+            response_mode="voice",
+        )
+        self.assertTrue(prompt.startswith(PERSONA))
+        self.assertIn("thiết bị ESP32", prompt)
+        self.assertIn("tối đa 2 câu", prompt)
+        self.assertIn("dưới 45 từ", prompt)
+        self.assertNotIn("Chỉ dùng dữ liệu trong Ngữ cảnh.", prompt)
 
     def test_rag_grounding_rules_and_context_preserved(self):
         for mode in ("rag", "voice_rag"):
@@ -92,7 +103,7 @@ class AssistantPersonaTests(unittest.TestCase):
         self.assertIn("Trợ lý giáo dục chính trị: Nội dung cũ", prompt)
 
     def test_legacy_name_in_assistant_history_is_removed_before_model(self):
-        for mode in ("general", "rag", "voice_rag"):
+        for mode in ("general", "rag", "voice", "voice_rag"):
             with self.subTest(mode=mode):
                 prompt = self.functions["get_optimized_prompt"](
                     "auto", "Dữ kiện mẫu.", "Bạn là ai?", False, False,
@@ -110,7 +121,7 @@ class AssistantPersonaTests(unittest.TestCase):
                 self.assertIn("Bạn tên Xiaozhi phải không?", prompt)
 
     def test_gateway_receives_system_identity_separate_from_old_history(self):
-        for mode in ("general", "rag", "voice_rag"):
+        for mode in ("general", "rag", "voice", "voice_rag"):
             with self.subTest(mode=mode):
                 response = Mock()
                 response.iter_lines.return_value = [
@@ -130,7 +141,7 @@ class AssistantPersonaTests(unittest.TestCase):
                 self.assertNotIn("Mình là Xiaozhi", messages[0]["content"])
                 self.assertIn("Mình là Trợ lý giáo dục chính trị.", messages[1]["content"])
                 self.assertNotIn("Xiaozhi", messages[1]["content"])
-                if mode != "general":
+                if mode not in {"general", "voice"}:
                     self.assertIn("chỉ dùng dữ liệu trong Ngữ cảnh", messages[0]["content"])
                 self.assertEqual(chunks, ["Test response"])
                 response.close.assert_called_once()

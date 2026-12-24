@@ -38,7 +38,8 @@ cd "$APP_DIR"
 if [[ "$SKIP_PKGS" == "false" ]]; then
   if command -v pkg >/dev/null 2>&1; then
     log "Cài gói hệ thống Termux (python, openssl)..."
-    pkg install -y python openssl
+    pkg install -y python openssl libopus ffmpeg
+    pkg install -y cloudflared || warn "Không cài được cloudflared từ pkg; cài binary Cloudflare thủ công nếu cần tunnel."
     if [[ "$LOCAL_GATEWAY" == "true" ]]; then
       log "Cài Node.js LTS cho FreeLLMAPI local..."
       pkg install -y nodejs-lts || warn "Không cài được nodejs-lts; hãy cài thủ công rồi chạy npm ci trong freellmapi/."
@@ -50,6 +51,16 @@ fi
 
 command -v python >/dev/null 2>&1 || die "Thiếu python. Chạy: pkg install -y python openssl"
 
+if [[ -x "$APP_DIR/.venv/bin/python" ]] && ! "$APP_DIR/.venv/bin/python" - <<'PY' >/dev/null 2>&1
+import pathlib
+import sysconfig
+
+raise SystemExit(0 if pathlib.Path(sysconfig.get_paths()["purelib"]).is_dir() else 1)
+PY
+then
+  die ".venv không còn khớp phiên bản Python hiện tại (thường do Termux vừa nâng cấp python). Chạy: rm -rf .venv rồi chạy lại bash deploy/termux/install.sh."
+fi
+
 if [[ ! -x "$APP_DIR/.venv/bin/python" ]]; then
   log "Tạo virtualenv .venv..."
   python -m venv "$APP_DIR/.venv"
@@ -57,6 +68,9 @@ fi
 
 log "Cài dependencies Python nhẹ (online RAG: không torch/chromadb/numpy)..."
 "$APP_DIR/.venv/bin/python" -m pip install -r "$APP_DIR/requirements-termux.txt"
+if ! "$APP_DIR/.venv/bin/python" -m pip install sherpa-onnx; then
+  warn "Không cài được sherpa-onnx. Wheel Android trên PyPI hiện cần Python 3.14 (Termux: pkg upgrade && pkg install -y python; sau đó rm -rf .venv và chạy lại install.sh). Có thể dùng VOICE_STT_URL làm fallback tạm thời."
+fi
 
 mkdir -p "$APP_DIR/run" "$APP_DIR/logs" "$APP_DIR/backups"
 chmod 700 "$APP_DIR/run" "$APP_DIR/logs" "$APP_DIR/backups" 2>/dev/null || true
@@ -81,7 +95,9 @@ Bước tiếp theo:
   3. Khởi động:         bash deploy/termux/xiaozhi.sh start
   4. Xem trạng thái:    bash deploy/termux/xiaozhi.sh status
   5. Tự chạy khi boot:  bash deploy/termux/install_boot.sh
-  6. Tunnel HTTPS có Access control: xem TERMUX.md (không mở cổng 3001/5000/5002 ra Internet).
+  6. Tải model STT Sherpa tiếng Việt (một lần):
+     .venv/bin/python deploy/termux/download_sherpa_model.py
+  7. Tunnel HTTPS có Access control: xem TERMUX.md (không mở cổng 3001/5000/5002 ra Internet).
 
 Lưu ý: chỉ điền khóa bí mật vào .env trên máy này (chmod 600); không commit .env, không dùng
 .gitignore thay cho rà soát, không copy .venv hoặc node_modules từ Windows sang Android.

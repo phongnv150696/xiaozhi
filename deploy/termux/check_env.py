@@ -76,6 +76,12 @@ def check(env_path: Path) -> tuple[list[str], list[str]]:
     if app_env == "production" and any(o.startswith("http://localhost") or o.startswith("http://127.0.0.1") for o in origins):
         warnings.append("CORS_ALLOWED_ORIGINS còn origin localhost; frontend Vercel/domain riêng cần origin HTTPS cụ thể.")
 
+    if not str(values.get("VOICE_WS_TOKEN", "")).strip():
+        warnings.append(
+            "VOICE_WS_TOKEN đang trống: ai biết URL /xiaozhi/v1/ cũng có thể gọi voice. "
+            "Đặt trùng CONFIG_LOCAL_SERVER_TOKEN của firmware (header Authorization: Bearer ...)."
+        )
+
     if parse_bool(values.get("PUBLIC_REGISTRATION_ENABLED"), False):
         warnings.append(
             "Đăng ký công khai đang bật; tài khoản mới vẫn ở trạng thái chờ Quản trị viên phê duyệt mới đăng nhập được."
